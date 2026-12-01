@@ -606,16 +606,8 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
                 RECT rcOptions = item.optionsRect;
                 rcOptions.top -= g_scrollY;
                 rcOptions.bottom -= g_scrollY;
+                // Hover changes only the icon color, no frame.
                 bool optionsHovered = isHovered && g_hoverButtonType == 6;
-                if (optionsHovered) {
-                    HBRUSH buttonBrush = CreateSolidBrush(th.bgCardSelected);
-                    HPEN buttonPen = CreatePen(PS_SOLID, 1, th.borderCardHover);
-                    SelectObject(hdcMem, buttonBrush);
-                    SelectObject(hdcMem, buttonPen);
-                    RoundRect(hdcMem, rcOptions.left, rcOptions.top, rcOptions.right, rcOptions.bottom, 4, 4);
-                    DeleteObject(buttonBrush);
-                    DeleteObject(buttonPen);
-                }
                 COLORREF iconColor = optionsHovered ? th.borderCardSelected : th.textSecondary;
                 DrawMoreIcon(hdcMem, rcOptions, iconColor);
             }

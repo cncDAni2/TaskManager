@@ -24,7 +24,7 @@ A PIN nézet egy mini, kissé áttetsző lebegő ablak, amely mindig a képerny�
 ### Főablak nézet - alapértelmezett nézet
 
 A főablak megnyitásakor az új feladat hozzáadására szolgáló mező azonnal aktív. Ha van beállított szinkronizációs fájl, mellette felhőikon található: ezzel választhatod ki, hova kerüljön az új feladat (lásd: Szinkronizált feladatok).  
-A feladatokat szerkesztheted, törölheted, készre jelölheted, jelölőikonnal láthatod el (az ikonra kattintva válthatsz a jelölések között), és húzással rendezheted sorba.  
+A feladatokat szerkesztheted, törölheted, készre jelölheted, jelölőikonnal láthatod el (az ikonra kattintva válthatsz a jelölések között), és húzással rendezheted sorba. A feladat ⋮ menüje jobb kattintással is megnyílik, a kurzor helyén.  
 Főablakban készre jelölve a feladat az ablak bezárásáig látható marad az aktív listában; újranyitáskor már csak az "Elkészült" nézetben szerepel.
 **Csoportok:** Csoportot úgy hozhatsz létre, hogy egy feladatot drag&drop-al fél másodpercig egy másik közepén tartasz, majd elengeded. A csoport fejlécét húzva az egész csoport mozog, rákattintva átnevezheted; feladatot kihúzással vagy a ⋮ menüből vehetsz ki belőle. A csoportok csak nálad látszanak.  
 **A kész feladatok**at napi bontásban, a fenti "Elkészültek" gombra kattintva láthatod - itt a nagyító ikonnal kereshetsz a kész feladatok szövegében is.

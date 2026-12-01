@@ -780,6 +780,12 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
         }
 
+        case WM_RBUTTONUP: {
+            if (UpdateOverlay::IsVisible()) return 0;
+            if (HandleRButtonUp(hWnd, lParam)) return 0;
+            break;
+        }
+
         case WM_CAPTURECHANGED: {
             if (g_scrollbarDragging) {
                 g_scrollbarDragging = false;

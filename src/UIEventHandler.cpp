@@ -109,7 +109,12 @@ void TogglePinHidden(HWND hWnd, int taskId) {
     InvalidateRect(hWnd, nullptr, FALSE);
 }
 
-void ShowTaskOptionsMenu(HWND hWnd, int itemIndex) {
+// Row whose ⋮ button got the mouse down; the menu opens on release over the same button, so a
+// press-drag-release cannot pick a menu item by accident.
+int g_optionsPressIndex = -1;
+
+// `at`: client point in units without scrolling (right click); null puts the menu under the ⋮ button.
+void ShowTaskOptionsMenu(HWND hWnd, int itemIndex, const POINT* at = nullptr) {
     if (itemIndex < 0 || itemIndex >= (int)g_displayItems.size()) return;
     int taskId = g_displayItems[itemIndex].task.id;
     CommitInlineEdit();
@@ -141,13 +146,14 @@ void ShowTaskOptionsMenu(HWND hWnd, int itemIndex) {
         if (!task.group_uid.empty()) AppendMenuW(menu, MF_STRING, MenuLeaveGroup, L"Kivétel a csoportból");
     }
 
-    POINT menuPoint = { UiScale::Px(optionsRect.right), UiScale::Px(optionsRect.top - g_scrollY) };
+    POINT menuPoint = at ? POINT{ UiScale::Px(at->x), UiScale::Px(at->y) }
+                         : POINT{ UiScale::Px(optionsRect.right), UiScale::Px(optionsRect.top - g_scrollY) };
     ClientToScreen(hWnd, &menuPoint);
     bool wasInContextMenu = g_inContextMenu;
     g_inContextMenu = true;
     SetForegroundWindow(hWnd);
     UINT command = TrackPopupMenu(menu,
-        TPM_RIGHTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY,
+        (at ? TPM_LEFTALIGN : TPM_RIGHTALIGN) | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY,
         menuPoint.x, menuPoint.y, 0, hWnd, nullptr);
     DestroyMenu(menu);
     g_inContextMenu = wasInContextMenu;
@@ -274,6 +280,29 @@ bool HandleKeyDown(HWND hWnd, WPARAM wParam) {
                 DeleteTaskWithUndo(hWnd, item.task.id);
             }
         }
+        return true;
+    }
+    return false;
+}
+
+// Right click on a task in the main window: the ⋮ menu at the cursor.
+bool HandleRButtonUp(HWND hWnd, LPARAM lParam) {
+    if (g_isMiniMode || g_viewMode == ViewMode::Recurring) return false;
+    const POINT at = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+    RECT rcClient;
+    UiScale::ClientRect(hWnd, &rcClient);
+    if (at.y < GetListTop() || at.y >= GetListBottom(rcClient.bottom)) return false;
+    const POINT content = { at.x, at.y + g_scrollY };
+    for (size_t i = 0; i < g_displayItems.size(); ++i) {
+        const auto& item = g_displayItems[i];
+        if (item.isHeader || item.optionsRect.right <= 0 || !PtInRect(&item.rect, content)) continue;
+        // Selects the task like a left click, visibly before the menu opens.
+        CommitInlineEdit();
+        g_selectedIndex = (int)i;
+        SetFocus(hWnd);
+        InvalidateRect(hWnd, nullptr, FALSE);
+        UpdateWindow(hWnd);
+        ShowTaskOptionsMenu(hWnd, (int)i, &at);
         return true;
     }
     return false;
@@ -425,7 +454,8 @@ bool HandleLButtonDown(HWND hWnd, LPARAM lParam) {
             InvalidateRect(hWnd, nullptr, FALSE);
             return true;
         } else if (item.optionsRect.right > 0 && PtInRect(&item.optionsRect, { mx, my })) {
-            ShowTaskOptionsMenu(hWnd, (int)i);
+            g_optionsPressIndex = (int)i;
+            SetCapture(hWnd);
             return true;
         } else if (item.editRect.right > 0 && PtInRect(&item.editRect, { mx, my })) {
             if (g_editingTaskId == item.task.id ||
@@ -540,7 +570,18 @@ bool HandleMouseMove(HWND hWnd, LPARAM lParam) {
     return true;
 }
 
-bool HandleLButtonUp(HWND hWnd, LPARAM) {
+bool HandleLButtonUp(HWND hWnd, LPARAM lParam) {
+    if (g_optionsPressIndex >= 0) {
+        const int index = g_optionsPressIndex;
+        g_optionsPressIndex = -1;
+        ReleaseCapture();
+        const POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) + g_scrollY };
+        if (index < (int)g_displayItems.size() && PtInRect(&g_displayItems[index].optionsRect, pt)) {
+            ShowTaskOptionsMenu(hWnd, index);
+        }
+        return true;
+    }
+
     if (g_scrollbarDragging) {
         g_scrollbarDragging = false;
         ReleaseCapture();
