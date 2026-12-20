@@ -60,6 +60,7 @@ public:
     int timer_repetitions = 8;
     bool timer_2020_enabled = false;
     bool timer_strict_mode = false;
+    bool timer_auto_rest = false; // Enough time away counts as the rest (IntervalTimer).
     bool timer_start_with_app = false;
     bool sounds_enabled = true;
     std::array<unsigned, Hotkeys::ACTION_COUNT> hotkeys = Hotkeys::DEFAULT_COMBOS;

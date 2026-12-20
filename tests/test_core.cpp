@@ -27,6 +27,7 @@ std::vector<std::string> g_cues;
 namespace AudioCue {
 void PlayTimerWorkMelody() { g_cues.push_back("work"); }
 void PlayTimerRestMelody() { g_cues.push_back("rest"); }
+void PlayTimerAutoRest() { g_cues.push_back("auto rest"); }
 void PlayVisionBreakStart() { g_cues.push_back("vision start"); }
 void PlayVisionBreakEnd() { g_cues.push_back("vision end"); }
 }
@@ -868,6 +869,7 @@ void TestSettingsRoundTrip() {
         store.timer_repetitions = 3;
         store.timer_2020_enabled = true;
         store.timer_strict_mode = true;
+        store.timer_auto_rest = true;
         store.timer_start_with_app = true;
         store.sounds_enabled = false;
         for (int i = 0; i < Hotkeys::ACTION_COUNT; ++i) store.hotkeys[i] = Hotkeys::Make(MOD_ALT, 'A' + i);
@@ -915,6 +917,7 @@ void TestSettingsRoundTrip() {
         CHECK(store.work_reset_hour == 7 && store.work_reset_minute == 45);
         CHECK(store.timer_work_minutes == 25.5 && store.timer_rest_minutes == 4.5 && store.timer_repetitions == 3);
         CHECK(store.timer_2020_enabled && store.timer_strict_mode && store.timer_start_with_app);
+        CHECK(store.timer_auto_rest);
         CHECK(!store.sounds_enabled && !store.work_tracking_enabled);
         for (int i = 0; i < Hotkeys::ACTION_COUNT; ++i) CHECK(store.hotkeys[i] == Hotkeys::Make(MOD_ALT, 'A' + i));
         CHECK(!store.update_check_enabled && store.update_last_check == 1700000000 && store.update_failures == 2);
@@ -1013,7 +1016,7 @@ struct SimulatedApp {
     void Second() {
         Clock::testMs += 1000;
         if (userPresent) Clock::testLastInputTick = Clock::InputTick();
-        if (WorkTick::AdvanceTimer(store, timer)) {
+        if (WorkTick::AdvanceTimer(store, timer, status)) {
             ++phaseChanges;
             bool stop = false;
             if (WorkTick::StrictStopAfterPhaseChange(store, timer, stop)) status.measurementStopped = stop;
@@ -1229,6 +1232,137 @@ void TestStrictMode() {
     CHECK(timer.IsRunning() && timer.SecondsRemaining() == 469);
 }
 
+// "Automata pihenés" with 50 minutes of work and 10 of rest.
+void TestAutoRest() {
+    CleanFiles();
+    TaskStore store;
+    store.timer_auto_rest = true;
+    store.work_tracking_enabled = false; // It does not need work measurement.
+    SimulatedApp app(store);
+    IntervalTimer& timer = app.timer;
+    auto away = [&app](int seconds) {
+        app.userPresent = false;
+        app.Seconds(seconds);
+        app.userPresent = true;
+        app.Second();
+    };
+    auto start = [&](int repetitions) {
+        timer.Start(3000, 600, repetitions, false);
+        g_cues.clear();
+        app.phaseChanges = 0;
+    };
+
+    // 15 minutes of work, 8 away: 6 minutes of rest are too few, the countdown went on.
+    start(3);
+    app.Seconds(900);
+    away(479);
+    CHECK(timer.IsWorkPhase() && timer.SecondsRemaining() == 27 * 60);
+    CHECK(timer.CurrentRepetition() == 1 && g_cues.empty() && app.phaseChanges == 0);
+
+    // 10 minutes of work, 15 away: that was the rest, the next round starts with full work time.
+    start(3);
+    app.Seconds(600);
+    away(899);
+    CHECK(timer.IsWorkPhase() && timer.IsRunning() && timer.SecondsRemaining() == 3000);
+    CHECK(timer.CurrentRepetition() == 2 && app.phaseChanges == 1);
+    CHECK(g_cues == std::vector<std::string>({ "auto rest" }));
+
+    // The limit is 2 + 10 minutes without input.
+    start(3);
+    app.Seconds(10);
+    away(718);
+    CHECK(g_cues.empty());
+    away(719);
+    CHECK(g_cues.size() == 1 && timer.CurrentRepetition() == 2);
+
+    // The rest phase began meanwhile and is still running on return.
+    start(3);
+    app.Seconds(2700);
+    away(839);
+    CHECK(timer.IsWorkPhase() && timer.SecondsRemaining() == 3000 && timer.CurrentRepetition() == 2);
+    CHECK(g_cues == std::vector<std::string>({ "rest", "auto rest" }));
+
+    // The rest phase ended too: the next work was waiting at its full time, no automatic step.
+    start(3);
+    app.Seconds(2700);
+    away(1800);
+    CHECK(timer.IsRunning() && timer.SecondsRemaining() == 3000 && timer.CurrentRepetition() == 2);
+    CHECK(g_cues == std::vector<std::string>({ "rest", "work" }) && app.phaseChanges == 2);
+
+    // Last round: work starts over, the rest phase ends the run.
+    start(1);
+    app.Seconds(600);
+    away(899);
+    CHECK(timer.IsWorkPhase() && timer.SecondsRemaining() == 3000 && timer.CurrentRepetition() == 1);
+    app.Seconds(2700);
+    away(839);
+    CHECK(!timer.IsActive() && g_cues.back() == "work");
+
+    // A locked session is away at once.
+    start(3);
+    app.status.sessionLocked = true;
+    app.Seconds(600);
+    app.status.sessionLocked = false;
+    app.Second();
+    CHECK(timer.CurrentRepetition() == 2 && timer.SecondsRemaining() == 3000);
+
+    // Sleep: no ticks. Even a run-out phase gives only the one cue.
+    start(3);
+    app.Seconds(10);
+    Clock::testMs += 2 * 3600 * 1000;
+    app.Second();
+    CHECK(g_cues == std::vector<std::string>({ "auto rest" }) && timer.CurrentRepetition() == 2);
+    start(3);
+    app.Seconds(10);
+    Clock::testMs += 11 * 60 * 1000;
+    app.Second();
+    CHECK(g_cues.empty() && timer.CurrentRepetition() == 1);
+
+    // Focus mode has no idle; the user's own pause and the switched-off option leave the timer alone.
+    start(3);
+    app.status.focusMode = true;
+    away(899);
+    CHECK(g_cues.empty() && timer.SecondsRemaining() == 2100);
+    app.status.focusMode = false;
+    timer.Pause();
+    away(899);
+    CHECK(timer.IsPaused() && timer.SecondsRemaining() == 2100 && g_cues.empty());
+    timer.Resume();
+    store.timer_auto_rest = false;
+    away(899);
+    CHECK(g_cues.empty() && timer.SecondsRemaining() == 1200);
+    store.timer_auto_rest = true;
+
+    // Started while away (by voice): only the time since then counts.
+    app.userPresent = false;
+    app.Seconds(900);
+    start(3);
+    app.Seconds(60);
+    app.userPresent = true;
+    app.Second();
+    CHECK(g_cues.empty() && timer.CurrentRepetition() == 1);
+
+    // STRICT MODE: the paused countdown starts anew and work measurement runs again.
+    store.work_tracking_enabled = true;
+    store.timer_strict_mode = true;
+    start(3);
+    app.Seconds(600);
+    away(899);
+    CHECK(timer.IsRunning() && timer.SecondsRemaining() == 3000 && timer.CurrentRepetition() == 2);
+    app.Seconds(2700);
+    away(839); // Idle pauses the work countdown, so this too returns in the work phase.
+    CHECK(timer.CurrentRepetition() == 3 && timer.SecondsRemaining() == 3000);
+    timer.AdvancePhase();
+    app.status.measurementStopped = true;
+    start(3);
+    timer.AdvancePhase(); // Rest phase.
+    app.status.sessionLocked = true;
+    app.Seconds(601);
+    app.status.sessionLocked = false;
+    app.Second();
+    CHECK(timer.IsWorkPhase() && timer.IsRunning() && !app.status.measurementStopped && app.last.countWork);
+}
+
 void TestVisionBreak() {
     CleanFiles();
     TaskStore store;
@@ -1391,7 +1525,7 @@ void TestLauraLink() {
     // Every catalog command is known and described.
     std::vector<std::string> commands;
     CHECK(JsonLite::ReadObjectArray(Catalog(), "parancsok", commands));
-    CHECK(commands.size() == 18);
+    CHECK(commands.size() == 20);
     for (const std::string& command : commands) {
         std::string id, description;
         CHECK(JsonLite::GetString(command, "id", id) && Lookup(id) != Command::Unknown);
@@ -1429,7 +1563,14 @@ void TestLauraLink() {
     CHECK(FindOpenTask(tasks, L"") == 0);
 
     // Reading the list out: most important first, a group's neighbours said together.
-    const std::vector<ListedTask> listed = { { L"Számla", L"", L"" }, { L"Terv", L"Munka", L"Anna" },
+    tm addedAt{};
+    addedAt.tm_year = 2026 - 1900;
+    addedAt.tm_mon = 11;
+    addedAt.tm_mday = 19;
+    addedAt.tm_hour = 9;
+    addedAt.tm_min = 5;
+    addedAt.tm_isdst = -1;
+    const std::vector<ListedTask> listed = { { L"Számla", L"", L"" }, { L"Terv", L"Munka", L"Anna", mktime(&addedAt) },
         { L"Teszt", L"Munka", L"" }, { L"Tej", L"", L"" }, { L"Hívás", L"Otthon", L"" }, { L"Posta", L"", L"" } };
     CHECK(DescribeTasks({}, 5) == L"Nincs nyitott feladatod.");
     CHECK(DescribeTasks({ { L"Tej", L"", L"" } }, 5) == L"Egy feladatod van: Tej.");
@@ -1452,6 +1593,10 @@ void TestLauraLink() {
     CHECK(items.size() == 5 && JsonLite::ReadObjectArray(items[1], "feladatok", groupTasks) && groupTasks.size() == 2);
     CHECK(groupTasks.size() == 2 && JsonLite::GetWideString(groupTasks[0], "felelos", value) && value == L"Anna");
     CHECK(groupTasks.size() == 2 && !JsonLite::GetWideString(groupTasks[1], "felelos", value));
+    // When it was added, to the minute; nothing when unknown.
+    std::string added;
+    CHECK(groupTasks.size() == 2 && JsonLite::GetString(groupTasks[0], "felveve", added) && added == "2026-12-19 09:05");
+    CHECK(items.size() == 5 && !JsonLite::GetString(items[0], "felveve", added));
     const std::string withData = BuildReply(3, true, L"Kész.", listJson);
     std::vector<std::string> sent;
     CHECK(JsonLite::ReadObjectArray(withData, "elemek", sent) && sent.size() == 5);
@@ -1491,6 +1636,20 @@ void TestLauraLink() {
     CHECK(JsonLite::GetInt64(daysJson, "teljes_perc", dayMinutes) && dayMinutes == 60 + 30 + 90);
     CHECK(JsonLite::GetInt64(daysJson, "napi_cel_perc", dayMinutes) && dayMinutes == 410);
 
+    // Groups: the spoken name finds the group like a task's name, and the fields arrive.
+    const std::vector<TaskGroup> groups = { { "g1", L"Munka" }, { "g2", L"Otthoni teendők" },
+        { "g3", L"Munka projekt" } };
+    CHECK(FindGroup(groups, L"otthoni") == 1);
+    CHECK(FindGroup(groups, L"a munka csoportba") == 0);    // Named in full beats "Munka projekt".
+    CHECK(FindGroup(groups, L"projekt") == 2);
+    CHECK(FindGroup(groups, L"kert") == -1);
+    CHECK(FindGroup({ { "a", L"Munka A" }, { "b", L"Munka B" } }, L"munka") == AMBIGUOUS_GROUP);
+    CHECK(WithArticle(L"Munka") == L"a Munka" && WithArticle(L"Otthon") == L"az Otthon");
+    CHECK(ParseRequest(u8R"({"t": "parancs", "id": "feladat.csoportba", "szoveg": "tej", "csoport": "Bolt", "melle": "kenyér"})", more));
+    CHECK(more.command == Command::GroupJoin && more.group == L"Bolt" && more.partner == L"kenyér");
+    CHECK(ParseRequest(R"({"t": "parancs", "id": "feladat.csoportbol", "szoveg": "tej"})", more));
+    CHECK(more.command == Command::GroupLeave && more.group.empty());
+
     // Deleting: only a task written in the last 24 hours.
     const time_t now = 1800000000;
     CHECK(ParseRequest(R"({"t": "parancs", "id": "feladat.torol", "szoveg": "tej"})", more));
@@ -1501,7 +1660,7 @@ void TestLauraLink() {
     CHECK(!CheckDelete(0, now).empty()); // Unknown age: kept.
 
     // Announcements: always something to say, and the wording changes with the random number.
-    for (int kind = 0; kind <= static_cast<int>(Announce::WorkNinety); ++kind) {
+    for (int kind = 0; kind <= static_cast<int>(Announce::AutoRest); ++kind) {
         std::set<std::wstring> wordings;
         for (unsigned random = 0; random < 50; ++random) {
             const std::wstring text = AnnouncementText(static_cast<Announce>(kind), random, 10);
@@ -1527,7 +1686,7 @@ void TestLauraLink() {
     finishedAt.tm_min = 32;
     finishedAt.tm_isdst = -1;
     const std::vector<DoneTask> done = {
-        { L"Riport", mktime(&finishedAt), true, L"Közös \"lista\"", L"Anna", L"Béla" },
+        { L"Riport", mktime(&finishedAt), true, L"Közös \"lista\"", L"Anna", L"Béla", mktime(&finishedAt) - 3600 },
         { L"Tej", mktime(&finishedAt) - 86400, false, L"", L"", L"" },
         { L"Régi", 1, false, L"", L"", L"" } };
     const std::string doneJson = DoneTasksJson(done, 2);
@@ -1543,6 +1702,8 @@ void TestLauraLink() {
     CHECK(doneItems.size() == 2 && JsonLite::GetBool(doneItems[1], "kozos", shared) && !shared);
     CHECK(doneItems.size() == 2 && !JsonLite::GetWideString(doneItems[1], "fajl", value));
     CHECK(doneItems.size() == 2 && JsonLite::GetString(doneItems[1], "kesz", when) && when == "2026-11-15 14:32");
+    CHECK(doneItems.size() == 2 && JsonLite::GetString(doneItems[0], "felveve", when) && when == "2026-11-16 13:32");
+    CHECK(doneItems.size() == 2 && !JsonLite::GetString(doneItems[1], "felveve", when));
 
     // A task for a later day, repeating only when asked.
     Request scheduled;
@@ -1607,6 +1768,11 @@ void TestLauraLink() {
     CHECK(JsonLite::GetString(say, "t", type) && type == "mond");
     CHECK(JsonLite::GetString(say, "esemeny", event) && event == "pihenes");
     CHECK(JsonLite::GetWideString(say, "szoveg", text) && text == L"Pihenj 5 percet.");
+    // Sounds off: only the event, nothing to read aloud.
+    const std::string silent = BuildEvent("pihenes");
+    CHECK(JsonLite::GetString(silent, "t", type) && type == "esemeny");
+    CHECK(JsonLite::GetString(silent, "esemeny", event) && event == "pihenes");
+    CHECK(!JsonLite::GetWideString(silent, "szoveg", text));
 }
 
 int main() {
@@ -1643,6 +1809,7 @@ int main() {
     Run("interval timer cycle", TestIntervalTimerCycle);
     Run("interval timer waits for user", TestIntervalTimerWaitsForUser);
     Run("strict mode", TestStrictMode);
+    Run("auto rest", TestAutoRest);
     Run("vision break", TestVisionBreak);
     Run("pin timer buttons", TestPinTimerButtons);
     Run("laura link", TestLauraLink);

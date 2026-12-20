@@ -12,10 +12,23 @@ constexpr unsigned long long MAX_TICK_MS = 5000;
 bool StrictModeActive(const TaskStore& store) {
     return store.timer_strict_mode && store.work_tracking_enabled;
 }
+
+bool IsIdle() {
+    DWORD lastInput = 0;
+    Clock::LastInputTick(lastInput);
+    const DWORD nowTick = Clock::InputTick();
+    return nowTick >= lastInput && nowTick - lastInput >= IDLE_MS;
 }
 
-bool WorkTick::AdvanceTimer(const TaskStore& store, IntervalTimer& timer) {
+bool IsUserActive(const WorkTick::Status& status, bool idle) {
+    return !status.sessionLocked && (status.focusMode || !idle);
+}
+}
+
+bool WorkTick::AdvanceTimer(const TaskStore& store, IntervalTimer& timer, const Status& status) {
     timer.SetVisionBreakEnabled(store.timer_2020_enabled);
+    // Before Tick(), so a phase that ran out during sleep does not announce itself first.
+    if (timer.UpdatePresence(IsUserActive(status, IsIdle()), store.timer_auto_rest)) return true;
     return timer.Tick();
 }
 
@@ -47,11 +60,7 @@ int WorkTick::TakeCountedSeconds(bool counting) {
 WorkTick::Result WorkTick::Run(TaskStore& store, IntervalTimer& timer, const Status& status,
     TitleReader readTitle, std::wstring& excludedName) {
     Result result;
-    DWORD lastInput = 0;
-    Clock::LastInputTick(lastInput);
-    const DWORD nowTick = Clock::InputTick();
-    const DWORD idleMs = nowTick >= lastInput ? nowTick - lastInput : 0;
-    result.idlePaused = idleMs >= IDLE_MS;
+    result.idlePaused = IsIdle();
 
     excludedName.clear();
     const bool tracking = store.work_tracking_enabled;
@@ -86,7 +95,7 @@ WorkTick::Result WorkTick::Run(TaskStore& store, IntervalTimer& timer, const Sta
         (status.measurementStopped || status.sessionLocked || (result.idlePaused && !status.focusMode));
     if (pauseStrictWorkTimer) timer.PauseForMeasurement();
     else timer.ResumeFromMeasurement();
-    const bool userActive = !status.sessionLocked && (status.focusMode || !result.idlePaused);
+    const bool userActive = IsUserActive(status, result.idlePaused);
     timer.SetVisionBreakScreenActive(userActive);
     const bool timerWasAwaiting = timer.IsAwaitingActivity();
     timer.SetUserActive(userActive);

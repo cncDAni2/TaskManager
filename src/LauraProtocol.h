@@ -6,7 +6,8 @@
 // HelloAck straight to the sender, so the link forms whichever starts first. The TaskManager then
 // sends its command catalog. Content goes as WM_COPYDATA (dwData = COPYDATA_TAG, UTF-8 JSON
 // object with "t"): TaskManager -> Laura "katalogus", "valasz" (reply to "req"), "mond" (text to
-// read aloud instead of a beep; a reply may carry "adat", e.g. the task list for Claude); Laura -> TaskManager "parancs" ("id", "req", optional "szoveg").
+// read aloud instead of a beep), "esemeny" (the same events without text, while sounds
+// are off; a reply may carry "adat", e.g. the task list for Claude); Laura -> TaskManager "parancs" ("id", "req", optional "szoveg").
 // Laura matches speech to the catalog herself, so no LLM is needed for these commands.
 // Session is the connection state: the user can switch the link off (the Settings button); then
 // Laura is still detected but gets Bye and no answers.
@@ -22,7 +23,7 @@ constexpr wchar_t MESSAGE_NAME[] = L"LauraTaskmanager_v1";
 constexpr ULONG_PTR COPYDATA_TAG = 0x4C544D31; // "LTM1"
 enum Signal : LPARAM { Hello = 1, HelloAck = 2, Bye = 3 };
 
-enum class Command { Unknown, MeasureOn, MeasureOff, TimerStart, TimerPause, TimerNext, TaskAdd, TaskDone, TaskList, TaskFirst, Status, TaskSchedule, DoneList, TaskEdit, WorkDays, ManualWork, TaskDelete, OpenWindow, OpenPin };
+enum class Command { Unknown, MeasureOn, MeasureOff, TimerStart, TimerPause, TimerNext, TaskAdd, TaskDone, TaskList, TaskFirst, Status, TaskSchedule, DoneList, TaskEdit, WorkDays, ManualWork, TaskDelete, GroupJoin, GroupLeave, OpenWindow, OpenPin };
 
 struct Request {
     long long req = 0;
@@ -36,6 +37,8 @@ struct Request {
     std::wstring newText;           // feladat.modosit
     std::string from, to;           // munkaido.napok
     int minutes = 0;                // munkaido.kezi (negative: take away)
+    std::wstring group;             // feladat.csoportba: the group's name (new or existing)
+    std::wstring partner;           // feladat.csoportba: the task to be grouped with
 };
 
 // The commands Laura may send, with the word stems she recognizes them by (JSON, UTF-8).
@@ -46,17 +49,25 @@ bool ParseRequest(const std::string& json, Request& request);
 // `data`: raw JSON value sent as "adat" (empty: none).
 std::string BuildReply(long long req, bool ok, const std::wstring& text, const std::string& data = "");
 std::string BuildSay(const char* event, const std::wstring& text);
+std::string BuildEvent(const char* event);
 
 // The open task the spoken name refers to (accents, case and word endings do not matter): its id,
 // 0 when none fits, -1 when several fit equally well.
 constexpr int AMBIGUOUS_TASK = -1;
 int FindOpenTask(const std::vector<Task>& tasks, const std::wstring& spoken);
+// The same for a group's name: its index in `groups`, -1 when none fits, AMBIGUOUS_TASK - 1 (-2)
+// when several do.
+constexpr int AMBIGUOUS_GROUP = -2;
+// "a Munka", "az Otthon".
+std::wstring WithArticle(const std::wstring& word);
+int FindGroup(const std::vector<TaskGroup>& groups, const std::wstring& spoken);
 
 // An open task in list order (most important first) with its group's name (empty: none).
 struct ListedTask {
     std::wstring text;
     std::wstring group;
     std::wstring assignee;
+    time_t createdAt = 0;           // When it was added (0: unknown).
 };
 // The first `limit` tasks as one spoken sentence; a group's tasks are named together.
 std::wstring DescribeTasks(const std::vector<ListedTask>& tasks, size_t limit);
@@ -70,7 +81,7 @@ struct ScheduledTask {
     RepeatUnit repeatUnit = RepeatUnit::Day;
 };
 // The whole list for Claude, in list order: {"osszes": N, "elemek": [task | {"csoport", "feladatok": [task]}],
-// "utemezett": [{"szoveg", "megjelenik", "ismetles"}]}, a task being {"szoveg", "felelos" (only when assigned)}.
+// "utemezett": [{"szoveg", "megjelenik", "ismetles"}]}, a task being {"szoveg", "felveve": "YYYY-MM-DD HH:MM" (when known), "felelos" (only when assigned)}.
 // The scheduled ones are not active yet; they come in the order they appear.
 std::string TasksJson(const std::vector<ListedTask>& tasks, const std::vector<ScheduledTask>& scheduled = {});
 
@@ -104,8 +115,9 @@ struct DoneTask {
     std::wstring files;             // Names of those sync files, ", " between them.
     std::wstring assignee;
     std::wstring changedBy;         // Last to change it; for a shared task usually who finished it.
+    time_t createdAt = 0;           // When it was added (0: unknown).
 };
-// {"osszes": N, "elemek": [{"szoveg", "kesz": "YYYY-MM-DD HH:MM", "kozos", "fajl"?, "felelos"?, "modositotta"?}]}:
+// {"osszes": N, "elemek": [{"szoveg", "felveve"?: "YYYY-MM-DD HH:MM", "kesz": "YYYY-MM-DD HH:MM", "kozos", "fajl"?, "felelos"?, "modositotta"?}]}:
 // the newest `limit`, newest first (`tasks` already sorted so).
 std::string DoneTasksJson(const std::vector<DoneTask>& tasks, size_t limit);
 
@@ -119,7 +131,7 @@ std::wstring FormatDuration(int minutes);
 // True when the day's work time reaches `percent` of the target with this second.
 bool CrossesShare(int beforeSeconds, int nowSeconds, int targetSeconds, int percent);
 // What the TaskManager says through Laura instead of a sound, in a few wordings each.
-enum class Announce { Rest, Work, TimerEnd, VisionStart, VisionEnd, WorkNinety };
+enum class Announce { Rest, Work, TimerEnd, VisionStart, VisionEnd, WorkNinety, AutoRest };
 // A wording of `kind` chosen by `random`; Rest names the break's minutes.
 std::wstring AnnouncementText(Announce kind, unsigned random, double restMinutes = 0);
 

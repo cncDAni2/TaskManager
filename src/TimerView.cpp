@@ -18,6 +18,7 @@ HWND g_pauseButton = nullptr;
 HWND g_nextButton = nullptr;
 HWND g_2020Check = nullptr;
 HWND g_strictCheck = nullptr;
+HWND g_autoRestCheck = nullptr;
 HWND g_timerTooltip = nullptr;
 bool g_viewVisible = false;
 bool g_initializing = false;
@@ -87,7 +88,7 @@ bool IsTimerEdit(HWND control) {
 }
 
 HWND GetAdjacentTimerControl(HWND currentControl, bool reverse) {
-    HWND focusStops[8]{};
+    HWND focusStops[9]{};
     size_t focusStopCount = 0;
     const HWND timerEdits[] = { g_workEdit, g_restEdit, g_repetitionsEdit };
     for (HWND edit : timerEdits) {
@@ -98,6 +99,9 @@ HWND GetAdjacentTimerControl(HWND currentControl, bool reverse) {
     }
     if (IsWindowVisible(g_strictCheck) && IsWindowEnabled(g_strictCheck)) {
         focusStops[focusStopCount++] = g_strictCheck;
+    }
+    if (IsWindowVisible(g_autoRestCheck) && IsWindowEnabled(g_autoRestCheck)) {
+        focusStops[focusStopCount++] = g_autoRestCheck;
     }
     if (IsWindowVisible(g_startButton) && IsWindowEnabled(g_startButton)) {
         focusStops[focusStopCount++] = g_startButton;
@@ -200,11 +204,15 @@ void TimerView::CreateControls(HWND owner, HINSTANCE instance) {
     g_strictCheck = CreateWindowW(L"BUTTON", L"STRICT MODE",
         WS_CHILD | BS_OWNERDRAW | WS_TABSTOP, 0, 0, 150, 24, owner,
         (HMENU)IDC_TIMER_STRICT_CHECK, instance, nullptr);
+    g_autoRestCheck = CreateWindowW(L"BUTTON", L"Automata pihenés",
+        WS_CHILD | BS_OWNERDRAW | WS_TABSTOP, 0, 0, 150, 24, owner,
+        (HMENU)IDC_TIMER_AUTO_REST_CHECK, instance, nullptr);
     SetWindowSubclass(g_startButton, TimerControlSubclassProc, IDC_TIMER_START_BTN, 0);
     SetWindowSubclass(g_pauseButton, TimerControlSubclassProc, IDC_TIMER_PAUSE_BTN, 0);
     SetWindowSubclass(g_nextButton, TimerControlSubclassProc, IDC_TIMER_NEXT_BTN, 0);
     SetWindowSubclass(g_2020Check, TimerControlSubclassProc, IDC_TIMER_2020_CHECK, 0);
     SetWindowSubclass(g_strictCheck, TimerControlSubclassProc, IDC_TIMER_STRICT_CHECK, 0);
+    SetWindowSubclass(g_autoRestCheck, TimerControlSubclassProc, IDC_TIMER_AUTO_REST_CHECK, 0);
 
     for (HWND edit : { g_workEdit, g_restEdit, g_repetitionsEdit }) {
         UiScale::SetControlFont(edit, 17);
@@ -217,6 +225,7 @@ void TimerView::CreateControls(HWND owner, HINSTANCE instance) {
     SendMessageW(g_nextButton, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
     SendMessageW(g_2020Check, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
     SendMessageW(g_strictCheck, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
+    SendMessageW(g_autoRestCheck, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
     g_timerTooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
         WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT,
         CW_USEDEFAULT, CW_USEDEFAULT, owner, nullptr, instance, nullptr);
@@ -237,6 +246,14 @@ void TimerView::CreateControls(HWND owner, HINSTANCE instance) {
         strictTool.uId = reinterpret_cast<UINT_PTR>(g_strictCheck);
         strictTool.lpszText = const_cast<LPWSTR>(L"Pihenő alatt kényszerítetten leállítja a munkaidő mérését, Munkaidő kezdetekor pedig újraindítja.");
         SendMessageW(g_timerTooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&strictTool));
+
+        TOOLINFOW autoRestTool{};
+        autoRestTool.cbSize = sizeof(autoRestTool);
+        autoRestTool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
+        autoRestTool.hwnd = owner;
+        autoRestTool.uId = reinterpret_cast<UINT_PTR>(g_autoRestCheck);
+        autoRestTool.lpszText = const_cast<LPWSTR>(L"Ha legalább a beállított pihenőidőig távol voltál a géptől, az pihenőnek számít: visszatéréskor új munkakör indul. A távollét 2 perc inaktivitás után vagy zároláskor kezdődik.");
+        SendMessageW(g_timerTooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&autoRestTool));
 
         TOOLINFOW nextTool{};
         nextTool.cbSize = sizeof(nextTool);
@@ -262,6 +279,7 @@ void TimerView::UpdateVisibility(bool visible) {
     ShowWindow(g_restEdit, show);
     ShowWindow(g_repetitionsEdit, show);
     ShowWindow(g_2020Check, show);
+    ShowWindow(g_autoRestCheck, show); // Works without work-time measurement too.
     ShowWindow(g_strictCheck, g_viewVisible && WorkTracking::IsEnabled() ? SW_SHOW : SW_HIDE);
     ShowWindow(g_startButton, show);
     ShowWindow(g_pauseButton, g_viewVisible && g_intervalTimer.IsActive() ? SW_SHOW : SW_HIDE);
@@ -321,6 +339,7 @@ void TimerView::Layout(HWND owner) {
     HDC hdc = GetDC(owner);
     int checkTextWidth = 120;
     int strictTextWidth = 100;
+    int autoRestTextWidth = 120;
     if (hdc) {
         HGDIOBJ oldFont = SelectObject(hdc, g_hFontSmall);
         RECT textRect{};
@@ -331,21 +350,29 @@ void TimerView::Layout(HWND owner) {
         DrawTextW(hdc, L"STRICT MODE", -1, &textRect,
             DT_SINGLELINE | DT_CALCRECT);
         strictTextWidth = textRect.right - textRect.left;
+        textRect = {};
+        DrawTextW(hdc, L"Automata pihenés", -1, &textRect,
+            DT_SINGLELINE | DT_CALCRECT);
+        autoRestTextWidth = textRect.right - textRect.left;
         if (oldFont) SelectObject(hdc, oldFont);
         ReleaseDC(owner, hdc);
     }
-    const int checkWidth = checkTextWidth + 30;
-    const int strictWidth = strictTextWidth + 30;
+    const int checkExtra = 36; // Box, gaps and the focus frame around the label.
+    const int checkWidth = checkTextWidth + checkExtra;
+    const int strictWidth = strictTextWidth + checkExtra;
     const int checkGap = 8;
     const bool showStrict = WorkTracking::IsEnabled();
     const int checksLeft = showStrict ? (width - checkWidth - checkGap - strictWidth) / 2
         : (width - checkWidth) / 2;
     const bool showAutoStartWarning = ShouldShowAutoStartWarning();
-    const int checksY = panel.bottom - (showAutoStartWarning ? 101 : 93);
+    const int checksY = panel.bottom - (showAutoStartWarning ? 131 : 123);
     UiScale::Place(g_2020Check, nullptr, checksLeft, checksY,
         checkWidth, 28, SWP_NOZORDER | SWP_NOACTIVATE);
     UiScale::Place(g_strictCheck, nullptr, checksLeft + checkWidth + checkGap,
         checksY, strictWidth, 28, SWP_NOZORDER | SWP_NOACTIVATE);
+    // Second row, under the first checkbox.
+    UiScale::Place(g_autoRestCheck, nullptr, checksLeft, checksY + 30,
+        autoRestTextWidth + checkExtra, 28, SWP_NOZORDER | SWP_NOACTIVATE);
     const int buttonY = panel.bottom - (showAutoStartWarning ? 66 : 52);
     const bool active = g_intervalTimer.IsActive();
     const int startWidth = active ? 78 : 104;
@@ -392,6 +419,12 @@ bool TimerView::HandleCommand(HWND owner, WPARAM wParam) {
             SetWorkMeasurementStopped(true);
         }
         InvalidateRect(g_strictCheck, nullptr, FALSE);
+        return true;
+    }
+    if (id == IDC_TIMER_AUTO_REST_CHECK) {
+        g_store.timer_auto_rest = !g_store.timer_auto_rest;
+        g_store.SaveLocal();
+        InvalidateRect(g_autoRestCheck, nullptr, FALSE);
         return true;
     }
     if (id == IDC_TIMER_START_BTN) {

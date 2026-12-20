@@ -9,6 +9,7 @@ IntervalTimer g_intervalTimer;
 namespace {
 constexpr unsigned long long kVisionBreakIntervalMs = 20ULL * 60 * 1000;
 constexpr unsigned long long kVisionBreakDurationMs = 25ULL * 1000;
+constexpr unsigned long long kInactiveAfterMs = 2ULL * 60 * 1000; // As WorkTick's idle limit.
 }
 
 unsigned long long IntervalTimer::Now() const {
@@ -28,6 +29,7 @@ void IntervalTimer::Start(int newWorkSeconds, int newRestSeconds, int newRepetit
     pausedSecondsRemaining = 0;
     running = true;
     const unsigned long long now = Now();
+    RestartAway();
     phaseEndTick = now + static_cast<unsigned long long>(workSeconds) * 1000;
     SetVisionBreakEnabled(newVisionBreakEnabled);
     UpdateVisionBreakClockPause();
@@ -57,6 +59,7 @@ void IntervalTimer::Pause() {
 
 void IntervalTimer::Resume() {
     if (!paused) return;
+    RestartAway();
     const unsigned long long now = Now();
     phaseEndTick = now + static_cast<unsigned long long>(pausedSecondsRemaining) * 1000;
     pausedSecondsRemaining = 0;
@@ -134,6 +137,54 @@ void IntervalTimer::SetVisionBreakEnabled(bool enabled) {
     UpdateVisionBreakClockPause();
 }
 
+void IntervalTimer::RestartVisionBreakCycle(unsigned long long now) {
+    visionBreakActive = false;
+    visionBreakAwaitingInput = false;
+    nextVisionBreakTick = now + kVisionBreakIntervalMs;
+    if (visionBreakClockPaused) visionBreakPauseTick = now;
+}
+
+void IntervalTimer::RestartAway() {
+    if (awaySince != 0) awaySince = Now();
+}
+
+bool IntervalTimer::UpdatePresence(bool active, bool autoRest) {
+    const unsigned long long now = Now();
+    // The computer slept: the user became inactive 2 minutes after the last tick.
+    if (awaySince == 0 && lastPresenceTick != 0 && now - lastPresenceTick > kInactiveAfterMs) {
+        awaySince = lastPresenceTick + kInactiveAfterMs;
+    }
+    lastPresenceTick = now;
+    if (!active) {
+        if (awaySince == 0) awaySince = now;
+        return false;
+    }
+    if (awaySince == 0) return false;
+    const unsigned long long awayMs = now - awaySince;
+    awaySince = 0;
+    if (!autoRest || paused || awaitingActivity || !IsActive() ||
+        awayMs < static_cast<unsigned long long>(restSeconds) * 1000) return false;
+    FinishRestWhileAway(now);
+    return true;
+}
+
+void IntervalTimer::FinishRestWhileAway(unsigned long long now) {
+    RestartVisionBreakCycle(now);
+    const bool lastRound = completedRepetitions + 1 >= repetitions;
+    if (!workPhase && lastRound) {
+        AdvancePhaseAt(now, false); // The last rest ends the run.
+        return;
+    }
+    AudioCue::PlayTimerAutoRest();
+    if (!lastRound) ++completedRepetitions; // The last round's work starts over.
+    workPhase = true;
+    measurementPaused = false;
+    pausedSecondsRemaining = 0;
+    running = true;
+    phaseEndTick = now + static_cast<unsigned long long>(workSeconds) * 1000;
+    UpdateVisionBreakClockPause();
+}
+
 bool IntervalTimer::Tick() {
     const unsigned long long now = Now();
     if (visionBreakEnabled && !visionBreakClockPaused) {
@@ -166,10 +217,8 @@ bool IntervalTimer::AdvancePhase() {
     if (!IsActive()) return false;
     const unsigned long long now = Now();
     // A manual step also restarts the 20-20-20 cycle with a full 20 minutes of screen time.
-    visionBreakActive = false;
-    visionBreakAwaitingInput = false;
-    nextVisionBreakTick = now + kVisionBreakIntervalMs;
-    if (visionBreakClockPaused) visionBreakPauseTick = now;
+    RestartVisionBreakCycle(now);
+    RestartAway();
     return AdvancePhaseAt(now, false);
 }
 

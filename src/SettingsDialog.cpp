@@ -191,10 +191,15 @@ namespace {
         DateTime_SetSystemtime(state->resetTime, GDT_VALID, &selectedTime);
         top += ROW;
 
-        CreateRow(hWnd, L"Hangok", top, ROW, false);
+        static constexpr wchar_t soundsHelp[] =
+            L"Csipogás, mint pl. a munkaidő/pihenő kezdete. "
+            L"Laura integrációra is hatással van, így oda sem küld felolvasnivalót.";
+        HWND soundsLabel = CreateRow(hWnd, L"Hangok", top, ROW, true);
         state->soundsCheckbox = CreateChild(hWnd, L"BUTTON", L"Engedélyezve",
             WS_TABSTOP | BS_AUTOCHECKBOX, 184, controlY(ROW), 190, 28, IDC_SETTINGS_SOUNDS, g_hFontNormal);
         SendMessageW(state->soundsCheckbox, BM_SETCHECK, g_store.sounds_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
+        AddTooltip(state->tooltip, hWnd, soundsLabel, soundsHelp);
+        AddTooltip(state->tooltip, hWnd, state->soundsCheckbox, soundsHelp);
         top += ROW;
 
         CreateRow(hWnd, L"Gyorsbillentyűk", top, ROW, false);
@@ -255,12 +260,16 @@ namespace {
             L"A korábbi idők megmaradnak. Az Idők nézetben is átállítható.");
         top += ROW;
 
-        CreateRow(hWnd, L"Munkaidőzítő indítása a programmal", top, TALL_ROW, false);
+        static constexpr wchar_t timerAutoStartHelp[] =
+            L"A program indításkor azonnal elkezdi a Munkaidő/pihenőidő váltakozó időzítőjét elindítani.";
+        HWND timerAutoStartLabel = CreateRow(hWnd, L"Munkaidőzítő indítása a programmal", top, TALL_ROW, true);
         state->timerAutoStartCheckbox = CreateChild(hWnd, L"BUTTON", L"Engedélyezve",
             WS_TABSTOP | BS_AUTOCHECKBOX, 184, controlY(TALL_ROW), 190, 28,
             IDC_SETTINGS_TIMER_AUTO_START, g_hFontNormal);
         SendMessageW(state->timerAutoStartCheckbox, BM_SETCHECK,
             state->timerAutoStart ? BST_CHECKED : BST_UNCHECKED, 0);
+        AddTooltip(state->tooltip, hWnd, timerAutoStartLabel, timerAutoStartHelp);
+        AddTooltip(state->tooltip, hWnd, state->timerAutoStartCheckbox, timerAutoStartHelp);
         top += TALL_ROW;
 
         CreateRow(hWnd, L"Frissítések keresése", top, ROW, false);

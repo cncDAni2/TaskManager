@@ -93,12 +93,14 @@ Az időzítő funkció segít az előző részben leírt munka- és pihenőciklu
 
 STRICT MODE: Ha ezt is bepipálod, akkor az időzítő kihatással lesz a munkaidő mérésre, és automatikusan szünetelteti a munkaidő mérést a pihenőidő alatt.
 
+Automata pihenés: Ha legalább a beállított pihenőidőig távol voltál a géptől, azt a program letudott pihenőnek veszi, és visszatéréskor új munkakört indít. A távollét 2 perc inaktivitás után (vagy zároláskor) kezdődik.
+
 20-20-20 szabály: A szem egészségének megőrzése érdekében minden 20 perc képernyőnézés után nézz 20 másodpercig 20 láb (kb. 6 méter) távolságra. A program hangjelzéssel emlékeztet, amikor ideje szünetet tartani (2 csippanás), és mikor vissza kell térni (1 csippanás). A PIN ablakban a számláló szem ikonra vált a szem-pihenő alatt.
 
 ### Laura Ai-asszisztens
 
 Ha a gépen fut Laura, a TaskManager magától kapcsolódik hozzá, és egy közös kapcsolatot épít. Laura képes a feladatkezelővel kapcsolatos parancsokat végrehajtani, pl. feladataid kezelése, időzítő állítása, munkaidő kezelése.  
-A TaskManager csipogások helyett pedig Laura hangját használja, és bemondja az közös feladatok eseményeit is.
+A TaskManager csipogások helyett pedig Laura hangját használja, és bemondja a közös feladatok eseményeit is. Ha a hangokat kikapcsolod, Laura sem szólal meg ezekre.
 Ha létezik Laura, akkor a beállításokban megjelenik - rákattintva kikapcsolhatod.
 
 ### Fókusz mód

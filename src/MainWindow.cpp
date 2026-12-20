@@ -436,7 +436,11 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 LauraLink::Tick();
                 const bool timerWasRunning = g_intervalTimer.IsRunning();
                 const bool visionBreakWasActive = g_intervalTimer.IsVisionBreakActive();
-                if (WorkTick::AdvanceTimer(g_store, g_intervalTimer)) {
+                WorkTick::Status workStatus;
+                workStatus.measurementStopped = g_workMeasurementStopped;
+                workStatus.sessionLocked = g_isSessionLocked;
+                workStatus.focusMode = g_focusMode;
+                if (WorkTick::AdvanceTimer(g_store, g_intervalTimer, workStatus)) {
                     TimerView::HandlePhaseChange();
                     TimerView::RefreshRunState();
                     RecalculateLayout();
@@ -494,10 +498,7 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 RecurringView::TakeNewTasks(hWnd);
 
                 static WorkTick s_workTick;
-                WorkTick::Status workStatus;
-                workStatus.measurementStopped = g_workMeasurementStopped;
-                workStatus.sessionLocked = g_isSessionLocked;
-                workStatus.focusMode = g_focusMode;
+                workStatus.measurementStopped = g_workMeasurementStopped; // A phase change may have set it.
                 const WorkTick::Result work = s_workTick.Run(g_store, g_intervalTimer, workStatus,
                     [](std::wstring& title) {
                         HWND hFore = GetForegroundWindow();
@@ -828,7 +829,7 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_CTLCOLORSTATIC: {
             HDC hdcStatic = (HDC)wParam;
             const int controlId = GetDlgCtrlID((HWND)lParam);
-            if (controlId == IDC_TIMER_2020_CHECK) {
+            if (controlId == IDC_TIMER_2020_CHECK || controlId == IDC_TIMER_AUTO_REST_CHECK) {
                 ThemeColors th = GetThemeColors(g_themeMode);
                 SetTextColor(hdcStatic, th.textPrimary);
                 SetBkMode(hdcStatic, TRANSPARENT);

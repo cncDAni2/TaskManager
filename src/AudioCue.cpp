@@ -146,9 +146,8 @@ void SubmitMelody(std::uintptr_t melody) {
 }
 
 // While Laura is connected she says it instead of the melody, and nothing beeps even if she did
-// not take it; muted sounds silence her too.
+// not take it; with muted sounds she only gets the event (LauraLink::Say).
 void Cue(std::uintptr_t melody, const char* event, const std::wstring& text) {
-    if (!g_store.sounds_enabled) return;
     if (LauraLink::IsConnected()) {
         LauraLink::Say(event, text);
         return;
@@ -173,6 +172,10 @@ void AudioCue::PlayTimerWorkMelody() {
 
 void AudioCue::PlayTimerRestMelody() {
     Cue(2, "pihenes", Spoken(LauraProtocol::Announce::Rest));
+}
+
+void AudioCue::PlayTimerAutoRest() {
+    Cue(1, "munka", Spoken(LauraProtocol::Announce::AutoRest));
 }
 
 void AudioCue::PlayVisionBreakStart() {

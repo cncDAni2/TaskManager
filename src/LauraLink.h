@@ -26,6 +26,7 @@ bool IsEnabled();
 void ToggleEnabled();
 
 // Asks Laura to read `text` aloud; false when not connected or she did not take it (then beep).
+// With sounds off she gets only the event, without text, and this returns false.
 bool Say(const char* event, const std::wstring& text);
 // A random wording of `kind`.
 std::wstring Announcement(int kind, double restMinutes = 0);

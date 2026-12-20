@@ -63,6 +63,7 @@ void TaskStore::SaveLocal() {
         << "  \"timer_repetitions\": " << timer_repetitions << ",\n"
         << "  \"timer_2020_enabled\": " << (timer_2020_enabled ? "true" : "false") << ",\n"
         << "  \"timer_strict_mode\": " << (timer_strict_mode ? "true" : "false") << ",\n"
+        << "  \"timer_auto_rest\": " << (timer_auto_rest ? "true" : "false") << ",\n"
         << "  \"timer_start_with_app\": " << (timer_start_with_app ? "true" : "false") << ",\n"
         << "  \"sounds_enabled\": " << (sounds_enabled ? "true" : "false") << ",\n";
     for (int i = 0; i < Hotkeys::ACTION_COUNT; ++i) {
@@ -292,6 +293,7 @@ void TaskStore::LoadLocal() {
         }
     }
 
+    JsonLite::GetBool(content, "timer_auto_rest", timer_auto_rest);
     JsonLite::GetBool(content, "work_tracking_enabled", work_tracking_enabled);
     JsonLite::GetBool(content, "update_check_enabled", update_check_enabled);
     JsonLite::GetBool(content, "laura_enabled", laura_enabled);

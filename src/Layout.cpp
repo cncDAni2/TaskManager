@@ -140,7 +140,7 @@ ScrollbarMetrics GetScrollbarMetrics() {
 
 RECT GetTimerPanelRect(int clientWidth) {
     const int left = (clientWidth - 300) / 2;
-    return { left, 96, left + 300, 340 };
+    return { left, 96, left + 300, 370 };
 }
 
 void UpdateControlsVisibility() {

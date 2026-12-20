@@ -1,5 +1,9 @@
 #pragma once
 
+// Work/rest cycles and the 20-20-20 reminder. "Automata pihenés" (UpdatePresence): time away is
+// measured from when the user counts as inactive (2 minutes without input, or a locked session)
+// until they return; when it covers the rest time, it was the rest, and a full work phase starts.
+
 #include <string>
 
 class IntervalTimer {
@@ -13,6 +17,11 @@ public:
     void SetVisionBreakScreenActive(bool active);
     void SetVisionBreakEnabled(bool enabled);
     void SetUserActive(bool active);
+    // Once a second, before Tick(). True when the user returned from a long enough absence
+    // and a new work phase started (or the last rest ended the run). A timer paused by the user
+    // is left alone, and so is work already waiting for the user (the rest ended while they were
+    // away): it just starts. Starting, continuing or stepping the timer restarts the time away.
+    bool UpdatePresence(bool active, bool autoRest);
     bool Tick();
     bool AdvancePhase();
 
@@ -39,6 +48,8 @@ private:
     int completedRepetitions = 0;
     int pausedSecondsRemaining = 0;
     unsigned long long phaseEndTick = 0;
+    unsigned long long awaySince = 0;       // 0: the user is here.
+    unsigned long long lastPresenceTick = 0; // Last UpdatePresence(); a long gap was sleep.
     bool visionBreakEnabled = false;
     bool visionBreakActive = false;
     bool visionBreakScreenActive = true;
@@ -51,6 +62,9 @@ private:
 
     unsigned long long Now() const;
     void UpdateVisionBreakClockPause();
+    void RestartVisionBreakCycle(unsigned long long now);
+    void RestartAway();
+    void FinishRestWhileAway(unsigned long long now);
     bool AdvancePhaseAt(unsigned long long now, bool holdWorkUntilActive);
 };
 

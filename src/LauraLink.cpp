@@ -135,6 +135,65 @@ std::vector<LauraProtocol::ScheduledTask> ScheduledInOrder() {
     return list;
 }
 
+const Task* FindOpen(int id) {
+    if (id <= 0) return nullptr;
+    for (const Task& task : g_store.tasks) {
+        if (task.id == id && !task.completed) return &task;
+    }
+    return nullptr;
+}
+
+// feladat.csoportba: into a named group that exists, or a new one together with `partner`.
+std::wstring JoinGroup(std::vector<int>& order, const Task& task, const LauraProtocol::Request& request, bool& ok) {
+    const int id = task.id;
+    const std::wstring text = task.text;
+    const std::wstring groupName = Trim(request.group);
+    const int index = groupName.empty() ? -1 : LauraProtocol::FindGroup(g_store.task_groups, groupName);
+    if (index == LauraProtocol::AMBIGUOUS_GROUP) {
+        ok = false;
+        return L"Több csoport is illik rá, mondd pontosabban.";
+    }
+    if (index >= 0) {
+        const TaskGroup group = g_store.task_groups[index];
+        if (task.group_uid == group.uid) return L"Már " + LauraProtocol::WithArticle(group.name) + L" csoportban van.";
+        // At the end of the group: in front of whatever follows its last member.
+        int beforeId = 0;
+        for (size_t i = order.size(); i-- > 0;) {
+            const Task* member = FindOpen(order[i]);
+            if (member && member->group_uid == group.uid) {
+                beforeId = i + 1 < order.size() ? order[i + 1] : 0;
+                break;
+            }
+        }
+        if (beforeId == id) {
+            const auto it = std::find(order.begin(), order.end(), id);
+            beforeId = it + 1 < order.end() ? *(it + 1) : 0;
+        }
+        g_store.PlaceTask(order, id, beforeId, group.uid);
+        return L"Betettem " + LauraProtocol::WithArticle(group.name) + L" csoportba: " + text + L".";
+    }
+    const std::wstring partnerName = Trim(request.partner);
+    if (partnerName.empty()) {
+        ok = false;
+        return groupName.empty() ? L"Melyik csoportba tegyem?"
+            : L"Nincs ilyen csoport. Új csoporthoz mondd meg, melyik feladattal legyen együtt.";
+    }
+    const int partnerId = LauraProtocol::FindOpenTask(g_store.tasks, partnerName);
+    if (partnerId == LauraProtocol::AMBIGUOUS_TASK) {
+        ok = false;
+        return L"Több feladat is illik arra, amivel együtt legyen.";
+    }
+    if (!FindOpen(partnerId) || partnerId == id) {
+        ok = false;
+        return L"Nem találom a feladatot, amivel együtt legyen.";
+    }
+    const std::string created = g_store.GroupWith(order, id, partnerId);
+    if (!created.empty() && !groupName.empty()) g_store.RenameGroup(created, groupName);
+    const TaskGroup* group = FindOpen(id) ? g_store.FindGroup(FindOpen(id)->group_uid) : nullptr;
+    return group ? L"Betettem " + LauraProtocol::WithArticle(group->name) + L" csoportba: " + text + L"."
+        : L"Betettem a csoportba: " + text + L".";
+}
+
 // Open tasks in the order of the list (most important first), with their group names.
 std::vector<LauraProtocol::ListedTask> OpenTasksInOrder() {
     std::vector<int> order = g_sessionActiveIdsInitialized ? g_sessionActiveTaskIds : g_store.active_order;
@@ -144,7 +203,7 @@ std::vector<LauraProtocol::ListedTask> OpenTasksInOrder() {
         for (const Task& task : g_store.tasks) {
             if (task.id != id || task.completed) continue;
             const TaskGroup* group = task.group_uid.empty() ? nullptr : g_store.FindGroup(task.group_uid);
-            list.push_back({ task.text, group ? group->name : std::wstring(), task.assignee });
+            list.push_back({ task.text, group ? group->name : std::wstring(), task.assignee, task.created_at });
             break;
         }
     }
@@ -285,7 +344,7 @@ std::wstring Run(const LauraProtocol::Request& request, bool& ok, std::string& d
         std::vector<LauraProtocol::DoneTask> done;
         for (const Task& task : g_store.GetAllCompletedTasks()) { // Newest first.
             LauraProtocol::DoneTask item{ task.text, task.completed_at, task.is_sync, L"", task.assignee,
-                task.is_sync ? task.updated_by : L"" };
+                task.is_sync ? task.updated_by : L"", task.created_at };
             for (int sourceId : task.sources) {
                 const SyncSource* source = g_store.FindSource(sourceId);
                 if (!source) continue;
@@ -351,6 +410,33 @@ std::wstring Run(const LauraProtocol::Request& request, bool& ok, std::string& d
         return std::wstring(request.minutes > 0 ? L"Beírtam" : L"Levontam") + L", a kézi munkaidő " +
             (day == today ? L"ma" : Recurring::FormatDate(day)) + L" összesen " +
             LauraProtocol::FormatDuration(seconds / 60) + L".";
+    }
+    case Command::GroupJoin:
+    case Command::GroupLeave: {
+        const int id = LauraProtocol::FindOpenTask(g_store.tasks, request.text);
+        const Task* task = FindOpen(id);
+        if (!task) {
+            ok = false;
+            return id == LauraProtocol::AMBIGUOUS_TASK ? L"Több feladat is illik rá, mondd pontosabban."
+                                                       : L"Nem találtam ilyen nyitott feladatot.";
+        }
+        // The order being shown, or the saved one while the window is closed; both end up saved.
+        std::vector<int>& order = g_sessionActiveIdsInitialized ? g_sessionActiveTaskIds : g_store.active_order;
+        const std::wstring text = task->text;
+        if (request.command == Command::GroupLeave) {
+            if (task->group_uid.empty()) return L"Ez a feladat nincs csoportban.";
+            g_store.RemoveFromGroup(order, id);
+            g_store.active_order = order;
+            g_store.SaveLocal();
+            Repaint();
+            return L"Kivettem a csoportból: " + text + L".";
+        }
+        const std::wstring reply = JoinGroup(order, *task, request, ok);
+        if (!ok) return reply;
+        g_store.active_order = order;
+        g_store.SaveLocal();
+        Repaint();
+        return reply;
     }
     case Command::TaskDelete: {
         const int id = LauraProtocol::FindOpenTask(g_store.tasks, request.text);
@@ -477,7 +563,8 @@ std::wstring Announcement(int kind, double restMinutes) {
 }
 
 bool AnnounceNewTask(const std::wstring& author, const std::wstring& text) {
-    if (!g_session.Connected() || !g_store.sounds_enabled) return false;
+    if (!g_session.Connected()) return false;
+    if (!g_store.sounds_enabled) return Say("uj_kozos_feladat", L""); // Event only; the pop-up shows it.
     g_newTasks.push_back({ author, text });
     Tick(); // At once when the user is here.
     return true;
@@ -489,7 +576,7 @@ void Tick() {
         return;
     }
     const int total = g_store.work_seconds_today + ManualSeconds(CurrentWorkDay());
-    if (g_lastWorkTotal >= 0 && g_store.sounds_enabled &&
+    if (g_lastWorkTotal >= 0 &&
         LauraProtocol::CrossesShare(g_lastWorkTotal, total, DAILY_WORK_TARGET_SECONDS, 90)) {
         Say("munkaido_90", Announcement(static_cast<int>(LauraProtocol::Announce::WorkNinety)));
     }
@@ -506,6 +593,10 @@ void Tick() {
 
 bool Say(const char* event, const std::wstring& text) {
     if (!g_session.Connected()) return false;
+    if (!g_store.sounds_enabled) {
+        Send(LauraProtocol::BuildEvent(event));
+        return false;
+    }
     const bool taken = Send(LauraProtocol::BuildSay(event, text));
     if (taken && g_runningCommand) g_spokeDuringCommand = true;
     return taken;

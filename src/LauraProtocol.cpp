@@ -43,7 +43,7 @@ const char kCatalog[] = R"json({"t": "katalogus", "v": 1, "parancsok": [
   "szoveg": true,
   "kezdet": ["pipald ki", "jelold kesznek", "jelold meg kesznek", "jelold be kesznek", "huzd ki", "kesz a feladat",
    "kesz feladat", "feladat kesz", "feladat keszen", "elkeszult", "vegeztem a", "vegeztem ezzel", "teljesitettem"]},
- {"id": "feladat.lista", "leiras": "Felolvassa a nyitott feladatokat fontossági sorrendben (a legfontosabb az első, csoportokkal). Az adat a teljes lista csoportokkal.",
+ {"id": "feladat.lista", "leiras": "Felolvassa a nyitott feladatokat fontossági sorrendben (a legfontosabb az első, csoportokkal). Az adat a teljes lista csoportokkal, minden feladatnál a felvétel ideje is (felveve, perc pontossággal).",
   "igek": ["olvas", "olvas fel", "sorol", "sorol fel", "mondd", "mond el", "mik", "milyen", "listaz"],
   "targyak": ["feladat", "feladataim", "teendo", "tennivalo", "feladatlista"]},
  {"id": "feladat.elso", "leiras": "Megmondja a legfontosabb (a lista első) nyitott feladatot.",
@@ -51,11 +51,13 @@ const char kCatalog[] = R"json({"t": "katalogus", "v": 1, "parancsok": [
   "targyak": ["legfontosabb feladat", "kovetkezo feladat", "elso feladat", "legfontosabb teendo",
    "kovetkezo teendo", "legfontosabb"]},
  {"id": "idozito.allapot", "leiras": "Csak lekérdezés: a munkaidő-mérés és az időzítő mostani állapota az adatban (mai munkaidő, napi cél, fut-e a mérés, időzítő szakasza, hátralévő idő, körök, beállított munka- és pihenőidő). Ebből válaszolj arra, amit kérdeztek."},
- {"id": "feladat.keszek", "leiras": "Csak lekérdezés: az elkészült feladatok az adatban, a legutóbbi elöl (legfeljebb 50): szöveg, mikor lett kész, közös (szinkronizált) volt-e és melyik közös listában, felelős, és ki módosította utoljára (közösnél általában ő jelölte késznek). Ebből válaszolj arra, amit kérdeztek."},
+ {"id": "feladat.keszek", "leiras": "Csak lekérdezés: az elkészült feladatok az adatban, a legutóbbi elöl (legfeljebb 50): szöveg, mikor vették fel és mikor lett kész, közös (szinkronizált) volt-e és melyik közös listában, felelős, és ki módosította utoljára (közösnél általában ő jelölte késznek). Ebből válaszolj arra, amit kérdeztek."},
  {"id": "feladat.modosit", "leiras": "Átírja egy nyitott feladat szövegét. szoveg: a mostani feladat neve vagy egy része; uj_szoveg: az új, teljes szöveg."},
  {"id": "munkaido.napok", "leiras": "Csak lekérdezés: a munkaidő napokra bontva az adatban (mért és kézi perc, összesen, napi cél). tol, ig: ÉÉÉÉ-HH-NN (mindkét nap benne van; egy naphoz elég az egyik). Pl. tegnap, a héten (hétfőtől máig), a múlt hónapban. Csak a munkával töltött napok szerepelnek."},
  {"id": "munkaido.kezi", "leiras": "Kézi munkaidő beírása egy napra: perc: hozzáadandó perc (negatív: levonás); datum: ÉÉÉÉ-HH-NN, elhagyva ma. Jövőbeli napra nem lehet."},
  {"id": "feladat.torol", "leiras": "Töröl egy nyitott feladatot (szoveg: a neve vagy egy része), de csak ha az elmúlt 24 órában írták ki; a régebbit visszautasítja. 5 másodpercig visszavonható a TaskManagerben."},
+ {"id": "feladat.csoportba", "leiras": "Csoportba tesz egy nyitott feladatot (szoveg: a neve vagy egy része). Meglévő csoportba: csoport = a csoport neve. Új csoport: melle = egy másik feladat neve, amellyel együtt csoportot alkot, és ha a felhasználó adott nevet, csoport = az új csoport neve. A csoportok neveit a feladat.lista adatában látod."},
+ {"id": "feladat.csoportbol", "leiras": "Kiveszi a feladatot a csoportjából (szoveg: a neve vagy egy része); a csoport fölé kerül. Ha egy tag marad, a csoport megszűnik."},
  {"id": "ablak.megnyit", "leiras": "Megnyitja a TaskManager főablakát (feladatlista).",
   "igek": ["nyis meg", "nyit meg", "megnyit", "nyisd", "mutas", "mutat", "hozd elo", "hoz elo"],
   "targyak": ["taszkmenedzser", "taskmanager", "task manager", "feladatlista", "feladataim", "foablak",
@@ -75,6 +77,7 @@ constexpr Entry kCommands[] = {
     { "feladat.idozit", Command::TaskSchedule }, { "feladat.keszek", Command::DoneList },
     { "feladat.modosit", Command::TaskEdit }, { "munkaido.napok", Command::WorkDays },
     { "munkaido.kezi", Command::ManualWork }, { "feladat.torol", Command::TaskDelete },
+    { "feladat.csoportba", Command::GroupJoin }, { "feladat.csoportbol", Command::GroupLeave },
     { "ablak.megnyit", Command::OpenWindow }, { "pin.megnyit", Command::OpenPin },
 };
 }
@@ -108,6 +111,8 @@ bool ParseRequest(const std::string& json, Request& request) {
     request.repeatUnit = unit.rfind("het", 0) == 0 ? RepeatUnit::Week
         : unit.rfind("honap", 0) == 0 ? RepeatUnit::Month : RepeatUnit::Day;
     JsonLite::GetWideString(json, "uj_szoveg", request.newText);
+    JsonLite::GetWideString(json, "csoport", request.group);
+    JsonLite::GetWideString(json, "melle", request.partner);
     JsonLite::GetString(json, "tol", request.from);
     JsonLite::GetString(json, "ig", request.to);
     long long minutes = 0;
@@ -155,23 +160,26 @@ bool SameStem(const std::wstring& a, const std::wstring& b) {
 }
 }
 
-int FindOpenTask(const std::vector<Task>& tasks, const std::wstring& spoken) {
+namespace {
+// The candidate (key, name) the spoken words mean: its key, `none` when none fits, `ambiguous` when
+// several fit equally well. Most of what was said must be in the name. When two names hold it
+// equally, only one named in full wins ("számla" fits "Számla" but not both "Számla befizetés" and
+// "Számla küldés").
+int BestName(const std::vector<std::pair<int, std::wstring>>& candidates, const std::wstring& spoken,
+    int none, int ambiguous) {
     const std::vector<std::wstring> said = NameWords(spoken);
-    if (said.empty()) return 0;
-    // Most of what was said must be in the name. When two names hold it equally, only one named in
-    // full wins ("számla" fits "Számla" but not both "Számla befizetés" and "Számla küldés").
-    int bestId = 0;
+    if (said.empty()) return none;
+    int bestKey = none;
     double bestCoverage = 0.0;
     bool bestFull = false;
     bool tie = false;
-    for (const Task& task : tasks) {
-        if (task.completed) continue;
-        const std::vector<std::wstring> name = NameWords(task.text);
+    for (const auto& candidate : candidates) {
+        const std::vector<std::wstring> name = NameWords(candidate.second);
         if (name.empty()) continue;
         int found = 0;
         for (const std::wstring& word : said) {
-            for (const std::wstring& candidate : name) {
-                if (SameStem(word, candidate)) {
+            for (const std::wstring& part : name) {
+                if (SameStem(word, part)) {
                     ++found;
                     break;
                 }
@@ -182,12 +190,12 @@ int FindOpenTask(const std::vector<Task>& tasks, const std::wstring& spoken) {
         const bool full = found >= static_cast<int>(name.size());
         if (coverage > bestCoverage + 1e-9) {
             bestCoverage = coverage;
-            bestId = task.id;
+            bestKey = candidate.first;
             bestFull = full;
             tie = false;
         } else if (coverage > bestCoverage - 1e-9) {
             if (full && !bestFull) {
-                bestId = task.id;
+                bestKey = candidate.first;
                 bestFull = true;
                 tie = false;
             } else if (full == bestFull) {
@@ -195,7 +203,27 @@ int FindOpenTask(const std::vector<Task>& tasks, const std::wstring& spoken) {
             }
         }
     }
-    return tie ? AMBIGUOUS_TASK : bestId;
+    return tie ? ambiguous : bestKey;
+}
+}
+
+int FindOpenTask(const std::vector<Task>& tasks, const std::wstring& spoken) {
+    std::vector<std::pair<int, std::wstring>> open;
+    for (const Task& task : tasks) {
+        if (!task.completed) open.emplace_back(task.id, task.text);
+    }
+    return BestName(open, spoken, 0, AMBIGUOUS_TASK);
+}
+
+int FindGroup(const std::vector<TaskGroup>& groups, const std::wstring& spoken) {
+    std::vector<std::pair<int, std::wstring>> names;
+    for (size_t i = 0; i < groups.size(); ++i) names.emplace_back(static_cast<int>(i), groups[i].name);
+    // "a Munka csoportba": the word "csoport" itself is not part of the name.
+    std::wstring name;
+    for (const std::wstring& word : NameWords(spoken)) {
+        if (word.rfind(L"csoport", 0) != 0) name += word + L" ";
+    }
+    return BestName(names, name, -1, AMBIGUOUS_GROUP);
 }
 
 namespace {
@@ -219,8 +247,22 @@ std::string Quote(const std::wstring& text) {
     return "\"" + TaskUtils::EscapeJsonString(TaskUtils::WideToUtf8(text)) + "\"";
 }
 
+// "YYYY-MM-DD HH:MM" in local time; empty when unknown.
+std::string LocalMinute(time_t when) {
+    char text[32] = "";
+    tm local{};
+    if (when > 0 && localtime_s(&local, &when) == 0) strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &local);
+    return text;
+}
+
+// `, "felveve": "YYYY-MM-DD HH:MM"`, or nothing when unknown.
+std::string AddedMember(time_t createdAt) {
+    const std::string when = LocalMinute(createdAt);
+    return when.empty() ? std::string() : ", \"felveve\": \"" + when + "\"";
+}
+
 std::string TaskValue(const ListedTask& task) {
-    return "{\"szoveg\": " + Quote(task.text) +
+    return "{\"szoveg\": " + Quote(task.text) + AddedMember(task.createdAt) +
         (task.assignee.empty() ? std::string() : ", \"felelos\": " + Quote(task.assignee)) + "}";
 }
 }
@@ -325,13 +367,9 @@ std::string DoneTasksJson(const std::vector<DoneTask>& tasks, size_t limit) {
     std::string out = "{\"osszes\": " + std::to_string(tasks.size()) + ", \"elemek\": [";
     for (size_t i = 0; i < tasks.size() && i < limit; ++i) {
         const DoneTask& task = tasks[i];
-        char when[32] = "";
-        tm local{};
-        if (task.completedAt > 0 && localtime_s(&local, &task.completedAt) == 0) {
-            strftime(when, sizeof(when), "%Y-%m-%d %H:%M", &local);
-        }
         if (i > 0) out += ", ";
-        out += "{\"szoveg\": " + Quote(task.text) + ", \"kesz\": \"" + when + "\", \"kozos\": " + Bool(task.shared);
+        out += "{\"szoveg\": " + Quote(task.text) + AddedMember(task.createdAt) +
+            ", \"kesz\": \"" + LocalMinute(task.completedAt) + "\", \"kozos\": " + Bool(task.shared);
         if (!task.files.empty()) out += ", \"fajl\": " + Quote(task.files);
         if (!task.assignee.empty()) out += ", \"felelos\": " + Quote(task.assignee);
         if (!task.changedBy.empty()) out += ", \"modositotta\": " + Quote(task.changedBy);
@@ -412,6 +450,11 @@ const wchar_t* const kAnnouncements[][MAX_VARIANTS] = {
           L"Már csak egy kevés hiányzik, megvan a napi munkaidő 90 százaléka.",
           L"Hajrá, a taszkmenedzser szerint megvan a 90 százalék.",
           L"Lassan a végére érsz, a napi munkaidő 90 százalékon áll." },
+        { L"Automata pihenés aktiválódott, újra munkaidő van.",
+          L"Amíg távol voltál, megvolt a pihenőd. Új munkakör indul.",
+          L"Üdv újra! A távolléted pihenőnek számított, elölről indul a munkaidő.",
+          L"Elég sokáig voltál távol, ezt pihenésnek vettem. Jöhet a munka.",
+          L"Automata pihenés: a szünetet letudtad, tiszta lappal indul a munkaidő." },
 };
 
 size_t VariantCount(Announce kind) {
@@ -464,9 +507,17 @@ std::wstring DescribeSchedule(const std::wstring& text, const std::string& date,
     return out.back() == L'.' ? out : out + L"."; // The date already ends with one.
 }
 
+std::wstring WithArticle(const std::wstring& word) {
+    return Article(word) + L" " + word;
+}
+
 std::string BuildSay(const char* event, const std::wstring& text) {
     return std::string("{\"t\": \"mond\", \"esemeny\": \"") + TaskUtils::EscapeJsonString(event) +
         "\", \"szoveg\": \"" + TaskUtils::EscapeJsonString(TaskUtils::WideToUtf8(text)) + "\"}";
+}
+
+std::string BuildEvent(const char* event) {
+    return std::string("{\"t\": \"esemeny\", \"esemeny\": \"") + TaskUtils::EscapeJsonString(event) + "\"}";
 }
 
 Actions Session::Adopt(HWND from) {

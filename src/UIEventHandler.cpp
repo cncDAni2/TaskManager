@@ -809,6 +809,7 @@ static COLORREF GetButtonSurfaceColor(UINT ctlId, const ThemeColors& th) {
     case IDC_TIMER_NEXT_BTN:
     case IDC_TIMER_2020_CHECK:
     case IDC_TIMER_STRICT_CHECK:
+    case IDC_TIMER_AUTO_REST_CHECK:
         return th.bgWindow;
     default:
         if (g_viewMode == ViewMode::WorkHistory) {
@@ -835,17 +836,19 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
     COLORREF pinkButtonBg = RGB(183, 0, 99);
     COLORREF restingBorder = g_themeMode == ThemeMode::Light ? RGB(148, 163, 184) : th.borderSep;
 
-    if (pDIS->CtlID == IDC_TIMER_2020_CHECK || pDIS->CtlID == IDC_TIMER_STRICT_CHECK) {
+    if (pDIS->CtlID == IDC_TIMER_2020_CHECK || pDIS->CtlID == IDC_TIMER_STRICT_CHECK ||
+        pDIS->CtlID == IDC_TIMER_AUTO_REST_CHECK) {
         const bool isDisabled = (pDIS->itemState & ODS_DISABLED) != 0;
         const bool isChecked = pDIS->CtlID == IDC_TIMER_2020_CHECK
-            ? g_store.timer_2020_enabled : g_store.timer_strict_mode;
+            ? g_store.timer_2020_enabled
+            : pDIS->CtlID == IDC_TIMER_AUTO_REST_CHECK ? g_store.timer_auto_rest : g_store.timer_strict_mode;
         const COLORREF textColor = isDisabled ? th.textSecondary : th.textPrimary;
         HBRUSH backgroundBrush = CreateSolidBrush(th.bgWindow);
         FillRect(pDIS->hDC, &pDIS->rcItem, backgroundBrush);
         DeleteObject(backgroundBrush);
 
         RECT checkRect = pDIS->rcItem;
-        checkRect.left += 1;
+        checkRect.left += 5; // 3 px inside the focus frame, as above and below.
         checkRect.top += ((checkRect.bottom - checkRect.top) - 18) / 2;
         checkRect.right = checkRect.left + 18;
         checkRect.bottom = checkRect.top + 18;
