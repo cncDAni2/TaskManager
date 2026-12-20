@@ -1,6 +1,7 @@
 #include "GroupDrag.h"
 #include "AppState.h"
 #include "GroupView.h"
+#include "Selection.h"
 #include "Task.h"
 #include <algorithm>
 
@@ -18,6 +19,7 @@ Line g_line;
 int g_holdRow = -1;  // Row under the cursor's middle zone, while the hold runs or has passed.
 bool g_holdDone = false;
 std::string g_draggedGroup;
+std::string g_collapsedTarget; // The drop goes into this collapsed group: highlighted, without a line.
 
 int ListRight() {
     RECT client{};
@@ -56,8 +58,14 @@ size_t RowAfter(const std::string& uid) {
 
 int FirstTaskIdAt(size_t row) {
     if (row >= g_displayItems.size()) return 0;
-    if (g_displayItems[row].isHeader) ++row; // A frame starts with its header.
-    return row < g_displayItems.size() ? g_displayItems[row].task.id : 0;
+    const DisplayItem& item = g_displayItems[row];
+    if (!item.isHeader) return item.task.id;
+    for (int id : g_sessionActiveTaskIds) { // A frame: its first task, which may have no row.
+        for (const Task& task : g_store.tasks) {
+            if (task.id == id && task.group_uid == item.groupUid) return id;
+        }
+    }
+    return 0;
 }
 
 int ListEndLine() {
@@ -82,6 +90,10 @@ void TargetInFrame(const GroupView::Frame& frame, int y) {
         last = &item;
     }
     g_target.beforeId = FirstTaskIdAt(RowAfter(frame.uid));
+    if (frame.collapsed) {
+        g_collapsedTarget = frame.uid;
+        g_line = { true, frame.rect.bottom, frame.rect.left, frame.rect.right };
+    }
     if (last) g_line = { true, last->rect.bottom + 1, last->rect.left, last->rect.right };
 }
 
@@ -162,9 +174,13 @@ void StopHold(HWND hWnd) {
 // The row whose middle the cursor is on, when dropping there could group the two tasks.
 int HoldRowAt(const DisplayItem& source, int x, int y) {
     if (source.task.completed) return -1;
+    for (const DisplayItem& item : g_displayItems) {
+        if (!item.isHeader && item.task.completed && Selection::Contains(item.task.id)) return -1;
+    }
     for (size_t i = 0; i < g_displayItems.size(); ++i) {
         const DisplayItem& item = g_displayItems[i];
-        if (item.isHeader || item.task.id == source.task.id || item.task.completed) continue;
+        if (item.isHeader || item.task.id == source.task.id || item.task.completed ||
+            Selection::Contains(item.task.id)) continue;
         const int quarter = (item.rect.bottom - item.rect.top) / 4;
         if (x < item.rect.left || x >= item.rect.right ||
             y < item.rect.top + quarter || y >= item.rect.bottom - quarter) continue;
@@ -180,6 +196,7 @@ void Update(HWND hWnd, int x, int y) {
     const DisplayItem& source = g_displayItems[g_dragSourceIndex];
     const Line oldLine = g_line;
     const int oldMerge = MergeTarget();
+    g_collapsedTarget.clear();
 
     if (g_isMiniMode) {
         UpdatePinTarget(source, y);
@@ -207,15 +224,15 @@ void Update(HWND hWnd, int x, int y) {
 
 const Line& InsertLine() {
     static const Line hidden;
-    return MergeTarget() != -1 ? hidden : g_line;
+    return MergeTarget() != -1 || !g_collapsedTarget.empty() ? hidden : g_line;
 }
 
 int MergeTarget() {
     return g_holdDone ? g_holdRow : -1;
 }
 
-const std::string& DraggedGroup() {
-    return g_draggedGroup;
+const std::string& HighlightedGroup() {
+    return g_collapsedTarget.empty() ? g_draggedGroup : g_collapsedTarget;
 }
 
 bool HandleTimer(HWND hWnd, WPARAM timerId) {
@@ -239,15 +256,27 @@ std::string Apply(int sourceIndex) {
     if (source.isHeader) {
         g_store.MoveGroup(order, source.groupUid, g_target.beforeId);
     } else if (mergeRow != -1) {
-        created = g_store.GroupWith(order, source.task.id, g_displayItems[mergeRow].task.id);
+        // Each goes right after the target, so from the last one to keep their order.
+        const std::vector<int> ids = Selection::TargetsOf(g_displayItems, sourceIndex);
+        for (auto id = ids.rbegin(); id != ids.rend(); ++id) {
+            const std::string group = g_store.GroupWith(order, *id, g_displayItems[mergeRow].task.id);
+            if (!group.empty()) created = group;
+        }
     } else if (g_isMiniMode && g_target.groupUid != source.task.group_uid) {
         g_store.MoveGroup(order, source.task.group_uid, g_target.beforeId); // Leaving: all of it moves.
     } else {
-        g_store.PlaceTask(order, source.task.id, g_target.beforeId, g_target.groupUid);
+        g_store.PlaceTasks(order, Selection::TargetsOf(g_displayItems, sourceIndex), g_target.beforeId, g_target.groupUid);
     }
     g_store.active_order = order;
     g_store.SaveLocal();
     return created;
+}
+
+bool IsDragged(int index) {
+    if (!g_taskDragging || g_dragSourceIndex < 0 || g_dragSourceIndex >= static_cast<int>(g_displayItems.size())) return false;
+    if (index == g_dragSourceIndex) return true;
+    return !g_displayItems[index].isHeader && Selection::Contains(g_displayItems[index].task.id) &&
+        Selection::Contains(g_displayItems[g_dragSourceIndex].task.id);
 }
 
 void Reset(HWND hWnd) {
@@ -255,5 +284,6 @@ void Reset(HWND hWnd) {
     g_line = {};
     g_target = {};
     g_draggedGroup.clear();
+    g_collapsedTarget.clear();
 }
 }

@@ -15,8 +15,8 @@ namespace SyncPicker {
     // One sync file: toggles it. Several: opens a checklist menu below `button`.
     void HandleClick(HWND owner, HWND button);
 
-    // Supplies the dynamic tooltip of the cloud button; returns true when handled.
-    bool HandleTooltipNotify(LPARAM lParam, HWND button);
+    // Tooltip of the cloud button for the current selection.
+    std::wstring ButtonTooltip();
 
     // Writes `count` into the cloud drawn by DrawCloudIcon with the same rect.
     void DrawCloudCount(HDC hdc, const RECT& cloudRect, int count, COLORREF text);

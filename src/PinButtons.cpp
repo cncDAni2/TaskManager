@@ -214,6 +214,11 @@ std::wstring TooltipText(Id id) {
         Hotkeys::Suffix(Hotkeys::ActionMute);
     case Pin: return L"PIN mód kikapcsolása" + Hotkeys::Suffix(Hotkeys::ActionPin) +
         L"\nA kitűzött ablak bezárul, a program a tálcán fut tovább.";
+    case PlayPause:
+    case Next:
+        if (!g_intervalTimer.IsActive()) return L"Időzítő indítása"; // See PinTimerButtons::PressFor.
+        if (id == Next) return L"Időzítő léptetése";
+        return g_intervalTimer.IsPaused() ? L"Időzítő folytatása" : L"Időzítő szüneteltetése";
     case Drag: return L"Húzással az ablak áthelyezhető";
     case Add: return L"Új feladat\nMegnyílik a főablak, és rögtön írhatod a feladatot.";
     case Status: {
@@ -388,7 +393,7 @@ void Paint(HDC hdc, int clientWidth) {
     }
 }
 
-void AddTooltips(std::vector<BarTooltips::Region>& regions, int clientWidth) {
+void AddTooltips(std::vector<HoverTip::Region>& regions, int clientWidth) {
     for (const Placed& placed : Place(clientWidth)) {
         regions.push_back({ placed.rect, TooltipText(placed.id) });
     }

@@ -5,7 +5,7 @@
 // (ContextScope(false) around their entry functions; slightly soft).
 // All app code stays in fixed 96-DPI "units": real pixels appear only in UiScale (ClientRect,
 // Place, Invalidate, CursorPos, Buffer, DrawScope, SetControlFont), in WndProc (mouse lParam), in
-// the window's own position/size and regions, and in BarTooltips. At 100% all of it is a no-op.
+// the window's own position/size and regions, and in HoverTip. At 100% all of it is a no-op.
 // - In main-window code use these instead of GetClientRect / child SetWindowPos / InvalidateRect
 //   with a rect / GetCursorPos.
 // - Self-drawing controls (EDIT, date picker) need SetControlFont; owner-drawn ones use the plain

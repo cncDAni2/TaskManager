@@ -1,6 +1,6 @@
 #include "SettingsSyncRows.h"
 #include "AppState.h"
-#include <commctrl.h>
+#include "HoverTip.h"
 #include <commdlg.h>
 
 namespace {
@@ -30,17 +30,6 @@ HWND CreateChild(HWND dialog, const wchar_t* className, const wchar_t* text, DWO
         x, y, width, height, dialog, (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
     if (control && font) SendMessageW(control, WM_SETFONT, (WPARAM)font, TRUE);
     return control;
-}
-
-void AddTip(HWND tooltip, HWND dialog, HWND control, const std::wstring& text) {
-    if (!tooltip || !control) return;
-    TOOLINFOW tool{};
-    tool.cbSize = sizeof(tool);
-    tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-    tool.hwnd = dialog;
-    tool.uId = reinterpret_cast<UINT_PTR>(control);
-    tool.lpszText = const_cast<LPWSTR>(text.c_str()); // The tooltip keeps its own copy.
-    SendMessageW(tooltip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
 }
 
 bool BrowseForFile(HWND owner, std::wstring& path) {
@@ -98,7 +87,7 @@ std::vector<SyncSource> SettingsSyncRows::ToSources(const std::vector<Row>& rows
     return sources;
 }
 
-int SettingsSyncRows::Create(HWND dialog, HWND tooltip, const std::vector<Row>& rows, Controls& controls,
+int SettingsSyncRows::Create(HWND dialog, const std::vector<Row>& rows, Controls& controls,
     int top, int left, int right) {
     controls = Controls{};
     const int defaultX = left + 12;
@@ -116,27 +105,20 @@ int SettingsSyncRows::Create(HWND dialog, HWND tooltip, const std::vector<Row>& 
     static constexpr wchar_t groupTitle[] = L"Szinkronizációs file-ok ℹ️";
     HWND group = CreateChild(dialog, L"BUTTON", groupTitle, BS_GROUPBOX,
         left, top, right - left, 10, 0, g_hFontNormal);
-    // A group box is transparent to the mouse, so its caption gets a rectangle tool on the dialog.
-    if (tooltip && group) {
+    // A group box is transparent to the mouse, so its caption gets an area of the dialog.
+    if (group) {
         HDC dc = GetDC(dialog);
         HGDIOBJ oldFont = SelectObject(dc, g_hFontNormal);
         SIZE textSize{};
         GetTextExtentPoint32W(dc, groupTitle, lstrlenW(groupTitle), &textSize);
         SelectObject(dc, oldFont);
         ReleaseDC(dialog, dc);
-        TOOLINFOW tool{};
-        tool.cbSize = sizeof(tool);
-        tool.uFlags = TTF_SUBCLASS;
-        tool.hwnd = dialog;
-        tool.uId = 1;
-        tool.rect = { left, top, left + 12 + textSize.cx, top + textSize.cy + 2 };
-        tool.lpszText = const_cast<LPWSTR>(SYNC_HELP);
-        SendMessageW(tooltip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
+        HoverTip::Update(dialog, { { { left, top, left + 12 + textSize.cx, top + textSize.cy + 2 }, SYNC_HELP } });
     }
 
     HWND defaultHeader = CreateChild(dialog, L"STATIC", L"A.", SS_CENTER | SS_NOTIFY,
         defaultX - 4, headerY, 26, 18, 0, g_hFontSmall);
-    AddTip(tooltip, dialog, defaultHeader,
+    HoverTip::SetControl(defaultHeader,
         L"Alapértelmezett: új feladat felvételekor ezek a fájlok vannak előre kijelölve.");
     CreateChild(dialog, L"STATIC", L"Név", SS_LEFT, nameX, headerY, nameWidth, 18, 0, g_hFontSmall);
     CreateChild(dialog, L"STATIC", L"Útvonal", SS_LEFT, pathX, headerY, pathWidth, 18, 0, g_hFontSmall);
@@ -147,25 +129,29 @@ int SettingsSyncRows::Create(HWND dialog, HWND tooltip, const std::vector<Row>& 
         HWND checkbox = CreateChild(dialog, L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP,
             defaultX, y + 5, 18, 18, RowControlId(i, COL_DEFAULT), nullptr);
         SendMessageW(checkbox, BM_SETCHECK, row.isDefault ? BST_CHECKED : BST_UNCHECKED, 0);
-        AddTip(tooltip, dialog, checkbox, L"Új feladat alapértelmezetten ebbe a fájlba is bekerül.");
+        HoverTip::SetControl(checkbox, L"Új feladat alapértelmezetten ebbe a fájlba is bekerül.");
         controls.defaults.push_back(checkbox);
 
         HWND nameEdit = CreateChild(dialog, L"EDIT", row.name.c_str(), ES_AUTOHSCROLL | WS_TABSTOP,
             nameX, y, nameWidth, 28, RowControlId(i, COL_NAME), g_hFontNormal, WS_EX_CLIENTEDGE);
-        AddTip(tooltip, dialog, nameEdit, L"Rövid név: ez látszik a feladatok mellett és a fájlválasztóban.");
+        HoverTip::SetControl(nameEdit, L"Rövid név: ez látszik a feladatok mellett és a fájlválasztóban.");
         controls.names.push_back(nameEdit);
 
         HWND pathText = CreateChild(dialog, L"STATIC", row.path.c_str(),
             SS_LEFT | SS_NOPREFIX | SS_PATHELLIPSIS | SS_CENTERIMAGE | SS_NOTIFY,
             pathX, y, pathWidth, 28, 0, g_hFontNormal);
-        AddTip(tooltip, dialog, pathText, row.path);
+        HoverTip::SetControl(pathText, [](HWND control) { // The whole path: the row cuts it.
+            std::wstring path(static_cast<size_t>(GetWindowTextLengthW(control)) + 1, L'\0');
+            path.resize(static_cast<size_t>(GetWindowTextW(control, path.data(), static_cast<int>(path.size()))));
+            return path;
+        });
 
         HWND browse = CreateChild(dialog, L"BUTTON", L"Tallózás", BS_PUSHBUTTON | WS_TABSTOP,
             browseX, y, browseWidth, 28, RowControlId(i, COL_BROWSE), g_hFontSmall);
-        AddTip(tooltip, dialog, browse, L"Másik meglévő fájl választása, vagy új fájlnév megadása (azonnal létrejön).");
+        HoverTip::SetControl(browse, L"Másik meglévő fájl választása, vagy új fájlnév megadása (azonnal létrejön).");
         HWND remove = CreateChild(dialog, L"BUTTON", L"✕", BS_PUSHBUTTON | WS_TABSTOP,
             removeX, y, removeWidth, 28, RowControlId(i, COL_REMOVE), g_hFontSmall);
-        AddTip(tooltip, dialog, remove, L"Eltávolítás a listából. A fájl nem törlődik, csak nem szinkronizálunk vele.");
+        HoverTip::SetControl(remove, L"Eltávolítás a listából. A fájl nem törlődik, csak nem szinkronizálunk vele.");
         y += ROW_HEIGHT;
     }
     if (rows.empty()) {
@@ -176,7 +162,7 @@ int SettingsSyncRows::Create(HWND dialog, HWND tooltip, const std::vector<Row>& 
 
     HWND addButton = CreateChild(dialog, L"BUTTON", L"+ Új fájl hozzáadása vagy létrehozása",
         BS_PUSHBUTTON | WS_TABSTOP, nameX, y + 2, 250, 28, IDC_ADD_ROW, g_hFontSmall);
-    AddTip(tooltip, dialog, addButton,
+    HoverTip::SetControl(addButton,
         L"Válassz egy meglévő fájlt, vagy írj be egy még nem létező fájlnevet: "
         L"az új fájlt a program azonnal létrehozza.");
     EnableWindow(addButton, rows.size() < MAX_ROWS);

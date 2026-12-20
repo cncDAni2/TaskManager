@@ -1,6 +1,11 @@
 #include "GroupView.h"
 #include "AppState.h"
+#include "Drawing.h"
+#include "Layout.h"
+#include "RowFlash.h"
+#include "Selection.h"
 #include "Task.h"
+#include <algorithm>
 
 namespace GroupView {
 namespace {
@@ -46,15 +51,40 @@ int OpenMain(const std::string& uid, int y, int clientW) {
     Frame frame;
     frame.rect = { header.rect.left, y, header.rect.right, y };
     frame.uid = uid;
+    frame.collapsed = group && group->collapsed;
     g_frames.push_back(std::move(frame));
     g_displayItems.push_back(std::move(header));
     return y + kHeaderHeight + kMainPadding - 2;
 }
 
+bool AddMainTask() {
+    ++g_frames.back().taskCount;
+    return !g_frames.back().collapsed;
+}
+
 int CloseMain(int y) {
     RECT& rect = g_frames.back().rect;
-    rect.bottom = y - MAIN_GAP + kMainPadding;
+    rect.bottom = g_frames.back().collapsed ? rect.top + kHeaderHeight : y - MAIN_GAP + kMainPadding;
     return rect.bottom + kMainSpacing;
+}
+
+void ToggleCollapsed(const std::string& uid) {
+    const TaskGroup* group = g_store.FindGroup(uid);
+    if (!group) return;
+    const int selectedId = g_selectedIndex >= 0 && g_selectedIndex < static_cast<int>(g_displayItems.size())
+        ? g_displayItems[g_selectedIndex].task.id : 0;
+    g_store.SetGroupCollapsed(uid, !group->collapsed);
+    RecalculateLayout();
+
+    int header = -1;
+    int selected = -1;
+    for (size_t i = 0; i < g_displayItems.size(); ++i) {
+        if (g_displayItems[i].groupUid == uid) header = static_cast<int>(i);
+        if (!g_displayItems[i].isHeader && g_displayItems[i].task.id == selectedId) selected = static_cast<int>(i);
+    }
+    if (!Selection::Count()) g_selectedIndex = selected; // AfterLayout did it for a multi-selection.
+    EnsureVisible(header); // The list may have become shorter than the scroll position.
+    InvalidateRect(g_hWnd, nullptr, FALSE);
 }
 
 int OpenPin(const std::string& uid, int y, int miniW) {
@@ -76,7 +106,8 @@ void PaintMain(HDC hdc, int scrollY, const ThemeColors& th, const std::string& h
     for (const Frame& frame : g_frames) {
         RECT rect = frame.rect;
         OffsetRect(&rect, 0, -scrollY);
-        const COLORREF color = frame.uid == highlightUid ? th.borderCardSelected : th.groupFrame;
+        const COLORREF color = RowFlash::TintHeader(frame.uid,
+            frame.uid == highlightUid ? th.borderCardSelected : th.groupFrame);
         DrawBorder(hdc, rect, kMainBorder, color);
 
         RECT header = { rect.left, rect.top, rect.right, rect.top + kHeaderHeight };
@@ -86,11 +117,35 @@ void PaintMain(HDC hdc, int scrollY, const ThemeColors& th, const std::string& h
 
         const TaskGroup* group = g_store.FindGroup(frame.uid);
         if (!group) continue;
-        RECT name = { header.left + kNameMargin, header.top, header.right - kNameMargin, header.bottom };
+        if (g_hoverButtonType == ARROW_HOVER && g_hoverItemIndex >= 0 &&
+            g_hoverItemIndex < static_cast<int>(g_displayItems.size()) &&
+            g_displayItems[g_hoverItemIndex].groupUid == frame.uid) {
+            HBRUSH hoverBrush = CreateSolidBrush(MixColors(color, th.groupHeaderText, 20));
+            HPEN hoverPen = CreatePen(PS_SOLID, 1, MixColors(color, th.groupHeaderText, 60));
+            HGDIOBJ oldBrush = SelectObject(hdc, hoverBrush);
+            HGDIOBJ oldPen = SelectObject(hdc, hoverPen);
+            RoundRect(hdc, header.left + 3, header.top + 1, header.left + 21, header.bottom - 1, 5, 5);
+            SelectObject(hdc, oldBrush);
+            SelectObject(hdc, oldPen);
+            DeleteObject(hoverBrush);
+            DeleteObject(hoverPen);
+        }
+        DrawChevronIcon(hdc, { header.left + 2, header.top, header.left + 22, header.bottom },
+            th.groupHeaderText, frame.collapsed);
+
         SelectObject(hdc, g_hFontHeader);
         SetTextColor(hdc, th.groupHeaderText);
-        DrawTextW(hdc, group->name.c_str(), -1, &name,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        // A long name is cut, the number after it is always shown.
+        const std::wstring count = L" (" + std::to_wstring(frame.taskCount) + L")";
+        constexpr UINT format = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+        RECT nameSize{}, countSize{};
+        DrawTextW(hdc, group->name.c_str(), -1, &nameSize, format | DT_CALCRECT);
+        DrawTextW(hdc, count.c_str(), -1, &countSize, format | DT_CALCRECT);
+        RECT name = { header.left + NAME_LEFT, header.top, header.right - kNameMargin - countSize.right, header.bottom };
+        name.right = (std::min)(name.right, name.left + nameSize.right);
+        DrawTextW(hdc, group->name.c_str(), -1, &name, format | DT_END_ELLIPSIS);
+        RECT number = { name.right, header.top, header.right, header.bottom };
+        DrawTextW(hdc, count.c_str(), -1, &number, format);
     }
 }
 

@@ -25,8 +25,9 @@ A PIN nézet egy mini, kissé áttetsző lebegő ablak, amely mindig a képerny�
 
 A főablak megnyitásakor az új feladat hozzáadására szolgáló mező azonnal aktív. Ha van beállított szinkronizációs fájl, mellette felhőikon található: ezzel választhatod ki, hova kerüljön az új feladat (lásd: Szinkronizált feladatok).  
 A feladatokat szerkesztheted, törölheted, készre jelölheted, jelölőikonnal láthatod el (az ikonra kattintva válthatsz a jelölések között), és húzással rendezheted sorba. A feladat ⋮ menüje jobb kattintással is megnyílik, a kurzor helyén.  
+**Több feladat kijelölése:** Ctrl+kattintással egyenként, Shift+kattintással vagy Shift+nyilakkal egy tartományt jelölhetsz ki, egyszerre egy csoporton belül vagy a csoportokon kívül. Ilyenkor a menü, a pipa, a jelölőikon, a gyorsbillentyűk és a húzás is minden kijelölt feladatra hat.  
 Főablakban készre jelölve a feladat az ablak bezárásáig látható marad az aktív listában; újranyitáskor már csak az "Elkészült" nézetben szerepel.
-**Csoportok:** Csoportot úgy hozhatsz létre, hogy egy feladatot drag&drop-al fél másodpercig egy másik közepén tartasz, majd elengeded. A csoport fejlécét húzva az egész csoport mozog, rákattintva átnevezheted; feladatot kihúzással vagy a ⋮ menüből vehetsz ki belőle. A csoportok csak nálad látszanak.  
+**Csoportok:** Csoportot úgy hozhatsz létre, hogy egy feladatot drag&drop-al fél másodpercig egy másik közepén tartasz, majd elengeded, vagy a feladat ⋮ menüjének "Csoportba" pontjával. A csoport fejlécét húzva az egész csoport mozog, rákattintva átnevezheted, az elején lévő nyíllal pedig összecsukhatod; feladatot kihúzással vagy a ⋮ menüből vehetsz ki belőle. A csoportok csak nálad látszanak.  
 **A kész feladatok**at napi bontásban, a fenti "Elkészültek" gombra kattintva láthatod - itt a nagyító ikonnal kereshetsz a kész feladatok szövegében is.
 **Ismétlődő és későbbi feladatok:** a "+ Hozzáad" melletti ↻ gombbal (a már beírt szöveget átviszi) megadhatod, melyik naptól jelenjen meg a feladat, és hogy hány naponta / hetente / havonta ismétlődjön (0 = egyszeri). A feladat a megadott napon, a munkaidő kezdetekor kerül a lista tetejére; az ismétlődő ↻ jelet kap, és amíg nincs kész, nem jön létre belőle újabb. Az ütemezést csak te látod, a belőle létrehozott (akár szinkronizált) feladat viszont sima feladat.  
 **Takarítás:** az "Elkészült" nézet jobb felső sarkában megadhatod, hány napnál régebben elkészült feladatok törlődjenek (alapból 14), majd a gombbal törölheted őket. Törlés előtt a program megmutatja, hány feladat törlődik; a szinkronizált feladatok a többi felhasználónál is törlődnek. A törlés után 5 másodpercig visszavonható. A beírt számot a program megjegyzi.
@@ -36,6 +37,7 @@ Főablakban készre jelölve a feladat az ablak bezárásáig látható marad az
 - Enter: új feladat hozzáadása, ha a beviteli mező aktív.  
 - Ctrl+Enter: a beírt szöveg átvitele ismétlődő / későbbi feladatnak (mint a ↻ gomb).  
 - Tab / Shift+Tab: Váltás a feladatok között
+- Shift+Fel / Shift+Le: Több feladat kijelölése
 - Space: A kijelölt feladat készre jelölése vagy a jelölés visszavonása
 - Enter: A kijelölt feladat szerkesztése, illetve a szerkesztés befejezése és mentése
 - ESC: Szerkesztés közben visszavonja a módosításokat; egyébként befejezi és menti a szerkesztést
@@ -89,7 +91,7 @@ A százalékos kijelző a 8 órás munkaidőhöz viszonyítva mutatja az eltelt 
 
 ### Időzítő: Munka/pihenés
 
-Az időzítő funkció segít az előző részben leírt munka- és pihenőciklusok betartásában. Kattints a főablakban a stopperóra ikonra. Itt beállíthatod a munka- és pihenőidő hosszát. A Start és a Pause gombbal elindíthatod, illetve szüneteltetheted az időzítőt; a Következő gombbal pedig azonnal továbbléphetsz a következő szakaszra. A program hangjelzéssel és a PIN ablak rövid villogtatásával jelzi a váltást. Ha a pihenőidő végén a gép zárolva van, vagy két perce nincs billentyű- vagy egéraktivitás (fókusz módban csak a zárolás számít), akkor a munkaszakasz hangjelzéssel elindul, de a visszaszámlálás csak az első aktivitásnál kezdődik ("Munka (aktivitásra vár)").
+Az időzítő funkció segít az előző részben leírt munka- és pihenőciklusok betartásában. Kattints a főablakban a stopperóra ikonra. Itt beállíthatod a munka- és pihenőidő hosszát, és hogy hányszor ismétlődjön (0 = nincs limit). A Start és a Pause gombbal elindíthatod, illetve szüneteltetheted az időzítőt; a Következő gombbal pedig azonnal továbbléphetsz a következő szakaszra. A program hangjelzéssel és a PIN ablak rövid villogtatásával jelzi a váltást. Ha a pihenőidő végén a gép zárolva van, vagy két perce nincs billentyű- vagy egéraktivitás (fókusz módban csak a zárolás számít), akkor a munkaszakasz hangjelzéssel elindul, de a visszaszámlálás csak az első aktivitásnál kezdődik ("Munka (aktivitásra vár)").
 
 STRICT MODE: Ha ezt is bepipálod, akkor az időzítő kihatással lesz a munkaidő mérésre, és automatikusan szünetelteti a munkaidő mérést a pihenőidő alatt.
 

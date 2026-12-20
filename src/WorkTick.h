@@ -17,7 +17,7 @@ class IntervalTimer;
 class WorkTick {
 public:
     struct Status {
-        bool measurementStopped = false; // "Mérés leállítása" or STRICT MODE rest.
+        bool measurementStopped = false; // "Mérés szüneteltetése" or STRICT MODE rest.
         bool sessionLocked = false;
         bool focusMode = false;
     };

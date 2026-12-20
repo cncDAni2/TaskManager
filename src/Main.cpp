@@ -2,6 +2,7 @@
 #include "AppState.h"
 #include "MainWindow.h"
 #include "Layout.h"
+#include "HoverTip.h"
 #include "RecurringView.h"
 #include "TaskSearch.h"
 #include <commctrl.h>
@@ -85,6 +86,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {
+        HoverTip::Filter(msg);
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE &&
             (!g_hInlineEdit || msg.hwnd != g_hInlineEdit) && !RecurringView::IsDropDownOpen()) {
             if (TaskSearch::IsActive()) {

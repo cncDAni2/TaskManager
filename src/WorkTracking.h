@@ -21,7 +21,7 @@ int BottomBarHeight();
 int MiniBarHeight();
 
 void CreateButton(HWND parent, HINSTANCE instance);
-// Places the footer buttons of the work-history view ("Mérés leállítása" and the on/off toggle).
+// Places the footer buttons of the work-history view ("Mérés szüneteltetése" and the on/off toggle).
 void LayoutFooter(bool historyVisible);
 bool HandleCommand(WORD id);
 }

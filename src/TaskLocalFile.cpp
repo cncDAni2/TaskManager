@@ -104,7 +104,8 @@ void TaskStore::SaveLocal() {
     out << "  \"task_groups\": [";
     for (size_t i = 0; i < task_groups.size(); ++i) {
         out << (i > 0 ? "," : "") << "\n    { \"uid\": \"" << TaskUtils::EscapeJsonString(task_groups[i].uid) << "\""
-            << ", \"name\": " << Quote(task_groups[i].name) << ", \"members\": [";
+            << ", \"name\": " << Quote(task_groups[i].name)
+            << (task_groups[i].collapsed ? ", \"collapsed\": true" : "") << ", \"members\": [";
         bool firstMember = true;
         for (const auto& member : group_members) {
             if (member.second != task_groups[i].uid) continue;
@@ -263,7 +264,7 @@ void TaskStore::LoadLocal() {
         if (keyPos == std::string::npos) return;
         size_t valueStart = content.find_first_of("0123456789", keyPos + strlen(key));
         if (valueStart == std::string::npos) return;
-        value = (std::max)(1, (std::min)(99, std::stoi(content.substr(valueStart))));
+        value = (std::max)(0, (std::min)(99, std::stoi(content.substr(valueStart))));
     };
     loadTimerRepetitions(timer_repetitions);
 
@@ -388,6 +389,7 @@ void TaskStore::LoadLocal() {
         JsonLite::ReadScalarArray(object, "members", memberUids);
         if (memberUids.empty()) continue;
         for (const std::string& uid : memberUids) group_members[uid] = group.uid;
+        JsonLite::GetBool(object, "collapsed", group.collapsed);
         task_groups.push_back(std::move(group));
     }
 

@@ -28,7 +28,7 @@ namespace SettingsSyncRows {
     std::vector<SyncSource> ToSources(const std::vector<Row>& rows);
 
     // Creates the group box and its rows between `left` and `right`; returns the group's bottom edge.
-    int Create(HWND dialog, HWND tooltip, const std::vector<Row>& rows, Controls& controls,
+    int Create(HWND dialog, const std::vector<Row>& rows, Controls& controls,
         int top, int left, int right);
 
     // Copies the edited names and default checkboxes back into `rows`.

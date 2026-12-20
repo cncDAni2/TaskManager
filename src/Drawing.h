@@ -2,6 +2,10 @@
 
 #include "AppTypes.h"
 
+// `percent` of `over` mixed into `base`.
+COLORREF MixColors(COLORREF base, COLORREF over, int percent);
+// A V for an open group, turned to > for a collapsed one.
+void DrawChevronIcon(HDC hdc, const RECT& rc, COLORREF color, bool pointsRight);
 void DrawMoreIcon(HDC hdc, const RECT& rc, COLORREF color);
 void DrawSearchIcon(HDC hdc, const RECT& rc, COLORREF color);
 void DrawHiddenEyeIcon(HDC hdc, const RECT& rc, COLORREF color);

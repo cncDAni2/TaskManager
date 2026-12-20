@@ -8,7 +8,7 @@
 //   TaskStore::RuntimeIdFor; never persist it.
 // - Local tasks-local.json stores local tasks, active ordering (as uids), pin_hidden_tasks (uids
 //   left out of the PIN window; local even for synced tasks, mirrored in Task::pin_hidden),
-//   task_groups (uid, name, members: never call that key "tasks", the task list is looked up by
+//   task_groups (uid, name, collapsed, members: never call that key "tasks", the task list is looked up by
 //   name in the whole file), the recurring_rules list, current and historical work time (including
 //   manual entries), reset timestamp, theme, work-reset time, the sync_files list (local source_id,
 //   name, path, default flag), timer durations/repetitions, the 20-20-20 toggle, timer auto-start
@@ -40,6 +40,13 @@
 // Where a deleted task stood in an id list: (index, id), ascending by index.
 using OrderSlots = std::vector<std::pair<int, int>>;
 
+// The order and the groups at one moment, to take a grouping back (RestoreGroups).
+struct GroupSnapshot {
+    std::vector<int> order;
+    std::vector<TaskGroup> groups;
+    std::map<std::string, std::string> members;
+};
+
 // A synchronized change worth telling the user about.
 struct SyncNotice {
     bool isNew = false;
@@ -57,7 +64,7 @@ public:
     int work_reset_minute = 15;
     double timer_work_minutes = 50.0;
     double timer_rest_minutes = 10.0;
-    int timer_repetitions = 8;
+    int timer_repetitions = 8; // 0 = no limit.
     bool timer_2020_enabled = false;
     bool timer_strict_mode = false;
     bool timer_auto_rest = false; // Enough time away counts as the rest (IntervalTimer).
@@ -103,9 +110,13 @@ public:
     // Returns the runtime id of the new task, or 0 when nothing was added.
     int Add(const std::wstring& text, const std::vector<int>& sourceIds, const std::string& recurringUid = "");
     void UpdateText(int id, const std::wstring& newText);
-    void CycleMarker(int id);
+    // Gives the marker after that of `id` to it and to all of `others`; synced tasks have none.
+    void CycleMarker(int id, const std::vector<int>& others = {});
     void TogglePinHidden(int id);
+    void SetPinHidden(const std::vector<int>& ids, bool hidden);
     void ToggleCompleted(int id);
+    // Like DeleteMany: one write per sync file.
+    void SetCompleted(const std::vector<int>& ids, bool completed);
     std::wstring ToggleAssignment(int id, const std::wstring& userName);
     // Deletes tasks with one write per sync file.
     void DeleteMany(const std::vector<int>& ids);
@@ -131,11 +142,18 @@ public:
     void NormalizeGroups(std::vector<int>& order) const;
     // Puts the task in front of `beforeId` (0 = the end) as a member of `groupUid` (empty = none).
     void PlaceTask(std::vector<int>& order, int id, int beforeId, const std::string& groupUid);
+    // The same for several, kept in the order given; `beforeId` may be one of them.
+    void PlaceTasks(std::vector<int>& order, const std::vector<int>& ids, int beforeId, const std::string& groupUid);
     void MoveGroup(std::vector<int>& order, const std::string& groupUid, int beforeId);
     // Joins the group of the target, right after it; returns the uid when this created the group.
     std::string GroupWith(std::vector<int>& order, int id, int targetId);
+    // A new group of these tasks (one is enough) at the place of the first; returns its uid.
+    std::string CreateGroup(std::vector<int>& order, const std::vector<int>& ids);
+    GroupSnapshot SnapshotGroups(const std::vector<int>& order) const { return { order, task_groups, group_members }; }
+    void RestoreGroups(std::vector<int>& order, GroupSnapshot snapshot);
     // Takes the task out, to right above its group.
     void RemoveFromGroup(std::vector<int>& order, int id);
+    void SetGroupCollapsed(const std::string& uid, bool collapsed);
     void RenameGroup(const std::string& uid, const std::wstring& name);
     // Finished tasks leave their groups when the list session ends. True when anything changed.
     bool DropCompletedFromGroups();

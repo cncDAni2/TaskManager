@@ -1,4 +1,5 @@
 #include "Layout.h"
+#include "Selection.h"
 #include "AppState.h"
 #include "InlineEdit.h"
 #include "IntervalTimer.h"
@@ -407,6 +408,7 @@ void EnterMiniMode() {
     BYTE miniOpacity = (BYTE)(255 * 0.80);
     SetLayeredWindowAttributes(g_hWnd, 0, miniOpacity, LWA_ALPHA);
 
+    Selection::Clear();
     RecalculateMiniLayout();
     MemoryTrim::Request(g_hWnd);
     UpdateCheck::Request();
@@ -450,6 +452,7 @@ void ExitMiniMode(bool toHidden) {
 void RecalculateLayout() {
     UiScale::ContextScope native(true); // Settings can get here too.
     if (g_isMiniMode) {
+        Selection::Clear();
         RecalculateMiniLayout();
         return;
     }
@@ -503,6 +506,7 @@ void RecalculateLayout() {
                         if (!t.group_uid.empty()) currentY = GroupView::OpenMain(t.group_uid, currentY, clientWidth);
                         openGroup = t.group_uid;
                     }
+                    if (!openGroup.empty() && !GroupView::AddMainTask()) break;
                     const int inset = openGroup.empty() ? 0 : GroupView::MAIN_INSET;
                     const int rowW = clientWidth - inset;
                     DisplayItem item;
@@ -565,6 +569,7 @@ void RecalculateLayout() {
             DisplayItem item;
             item.isHeader = false;
             item.task = t;
+            item.task.group_uid.clear(); // No groups in this view.
             item.optionsRect = { clientWidth - 36, currentY + 10, clientWidth - 12, currentY + 34 };
             if (t.is_sync) {
                 item.assignRect = { clientWidth - 82, currentY + 10, clientWidth - 40, currentY + 34 };
@@ -589,4 +594,5 @@ void RecalculateLayout() {
     ReleaseDC(g_hWnd, hdcMeasure);
     int listContentHeight = currentY - topOffset;
     g_totalContentHeight = g_displayItems.empty() ? 0 : (listContentHeight + 10);
+    Selection::AfterLayout(g_displayItems, g_selectedIndex);
 }

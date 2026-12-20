@@ -77,12 +77,8 @@ void SyncPicker::HandleClick(HWND owner, HWND button) {
     g_inContextMenu = false;
 }
 
-bool SyncPicker::HandleTooltipNotify(LPARAM lParam, HWND button) {
-    auto* header = reinterpret_cast<NMHDR*>(lParam);
-    if (!header || header->code != TTN_GETDISPINFOW || header->idFrom != reinterpret_cast<UINT_PTR>(button)) {
-        return false;
-    }
-    static std::wstring text;
+std::wstring SyncPicker::ButtonTooltip() {
+    std::wstring text;
     const auto& sources = g_store.syncSources;
     if (sources.size() == 1) {
         text = IsSelected(sources.front().id)
@@ -97,8 +93,7 @@ bool SyncPicker::HandleTooltipNotify(LPARAM lParam, HWND button) {
             ? L"Az új feladat csak helyben marad.\nKattints a szinkronizációs fájlok kiválasztásához."
             : L"Az új feladat ide kerül:" + selected + L"\nKattints a módosításhoz.";
     }
-    reinterpret_cast<NMTTDISPINFOW*>(lParam)->lpszText = text.data();
-    return true;
+    return text;
 }
 
 void SyncPicker::DrawCloudCount(HDC hdc, const RECT& cloudRect, int count, COLORREF text) {

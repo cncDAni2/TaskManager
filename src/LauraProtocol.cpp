@@ -354,8 +354,8 @@ std::string StatusJson(const Status& s) {
     if (s.timerActive) {
         out += ", \"szunetel\": " + Bool(s.timerPaused) +
             ", \"szakasz\": \"" + (s.workPhase ? "munka" : "pihenő") + "\"" +
-            ", \"hatra_mp\": " + std::to_string(s.secondsLeft) +
-            ", \"kor\": " + std::to_string(s.round) + ", \"korok\": " + std::to_string(s.rounds);
+            ", \"hatra_mp\": " + std::to_string(s.secondsLeft);
+        if (s.rounds > 0) out += ", \"kor\": " + std::to_string(s.round) + ", \"korok\": " + std::to_string(s.rounds);
     }
     out += ", \"munka_perc\": " + Minutes(s.workMinutes) + ", \"piheno_perc\": " + Minutes(s.restMinutes) +
         ", \"szabaly_20_20_20\": " + Bool(s.visionRule);

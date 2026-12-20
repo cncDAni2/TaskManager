@@ -33,7 +33,8 @@ public:
     int SecondsRemaining() const;
     bool IsVisionBreakActive() const;
     int CurrentRepetition() const;
-    int RepetitionCount() const;
+    int RepetitionCount() const; // 0: no limit, it runs until stopped.
+    bool IsLastRepetition() const;
 
 private:
     bool running = false;

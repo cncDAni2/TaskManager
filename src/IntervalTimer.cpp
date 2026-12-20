@@ -170,7 +170,7 @@ bool IntervalTimer::UpdatePresence(bool active, bool autoRest) {
 
 void IntervalTimer::FinishRestWhileAway(unsigned long long now) {
     RestartVisionBreakCycle(now);
-    const bool lastRound = completedRepetitions + 1 >= repetitions;
+    const bool lastRound = IsLastRepetition();
     if (!workPhase && lastRound) {
         AdvancePhaseAt(now, false); // The last rest ends the run.
         return;
@@ -235,8 +235,9 @@ bool IntervalTimer::AdvancePhaseAt(unsigned long long now, bool holdWorkUntilAct
         phaseEndTick = now + static_cast<unsigned long long>(restSeconds) * 1000;
     } else {
         AudioCue::PlayTimerWorkMelody();
+        const bool lastRound = IsLastRepetition();
         ++completedRepetitions;
-        if (completedRepetitions >= repetitions) {
+        if (lastRound) {
             running = false;
         } else {
             workPhase = true;
@@ -286,7 +287,11 @@ bool IntervalTimer::IsVisionBreakActive() const {
 }
 
 int IntervalTimer::CurrentRepetition() const {
-    return (std::min)(completedRepetitions + 1, repetitions);
+    return repetitions == 0 ? completedRepetitions + 1 : (std::min)(completedRepetitions + 1, repetitions);
+}
+
+bool IntervalTimer::IsLastRepetition() const {
+    return repetitions != 0 && completedRepetitions + 1 >= repetitions;
 }
 
 int IntervalTimer::RepetitionCount() const {

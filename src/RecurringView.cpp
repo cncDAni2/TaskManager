@@ -1,6 +1,7 @@
 #include "RecurringView.h"
 #include "AudioCue.h"
 #include "AppState.h"
+#include "HoverTip.h"
 #include "Drawing.h"
 #include "InlineEdit.h"
 #include "Layout.h"
@@ -255,16 +256,6 @@ HWND CreateButton(HWND owner, HINSTANCE instance, const wchar_t* label, int id) 
     return button;
 }
 
-void AddTooltip(HWND tooltip, HWND owner, HWND control, const wchar_t* text) {
-    TOOLINFOW tool{};
-    tool.cbSize = sizeof(tool);
-    tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-    tool.hwnd = owner;
-    tool.uId = reinterpret_cast<UINT_PTR>(control);
-    tool.lpszText = const_cast<LPWSTR>(text);
-    SendMessageW(tooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
-}
-
 // "Hetente · első: ma", "Megjelenik: 2026.10.20.", ...
 std::wstring Summary() {
     const std::string date = ReadDate();
@@ -324,15 +315,10 @@ void RecurringView::CreateControls(HWND owner, HINSTANCE instance) {
         if (control) SetWindowSubclass(control, FormSubclassProc, 0, 0);
     }
     ThemedDatePicker::Attach(g_dateEdit); // Added last, so it sees keys before the form's Tab/Enter handling.
-    HWND tooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
-        CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, owner, nullptr, instance, nullptr);
-    if (tooltip) {
-        SendMessageW(tooltip, TTM_SETMAXTIPWIDTH, 0, 320);
-        AddTooltip(tooltip, owner, g_repeatBtn, L"Ismétlődő vagy későbbi feladat (Ctrl+Enter)\nA beírt szöveget is átviszi.");
-        AddTooltip(tooltip, owner, g_countEdit,
-            L"Hány naponta / hetente / havonta jöjjön elő újra (fel-le nyíllal is állítható).\n0: nem ismétlődik, csak egyszer jelenik meg.");
-        AddTooltip(tooltip, owner, g_dateEdit, L"Ezen a napon jelenik meg először (a munkaidő kezdetekor). Ma: azonnal felkerül.\nKattintás: naptár; fel/le: ±1 nap, PgUp/PgDn: ±1 hónap, Home: ma.");
-    }
+    HoverTip::SetControl(g_repeatBtn, L"Ismétlődő vagy későbbi feladat (Ctrl+Enter)\nA beírt szöveget is átviszi.");
+    HoverTip::SetControl(g_countEdit,
+        L"Hány naponta / hetente / havonta jöjjön elő újra (fel-le nyíllal is állítható).\n0: nem ismétlődik, csak egyszer jelenik meg.");
+    HoverTip::SetControl(g_dateEdit, L"Ezen a napon jelenik meg először (a munkaidő kezdetekor). Ma: azonnal felkerül.\n\nKattintás: naptár\nFel/le nyilak: ±1 nap\nPgUp/PgDn: ±1 hónap\nHome: ma");
     ResetForm(L"", false);
 }
 

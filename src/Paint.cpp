@@ -1,10 +1,11 @@
 #include "Paint.h"
+#include "Selection.h"
 #include "SyncPicker.h"
 #include "AppState.h"
 #include "Drawing.h"
 #include "Layout.h"
 #include "TaskUtils.h"
-#include "BarTooltips.h"
+#include "HoverTip.h"
 #include "Marker.h"
 #include "PinButtons.h"
 #include "PinList.h"
@@ -17,6 +18,7 @@
 #include "TaskSearch.h"
 #include "GroupDrag.h"
 #include "GroupView.h"
+#include "RowFlash.h"
 
 namespace {
     constexpr int WEEKLY_WORK_TARGET_SECONDS = 34 * 3600 + 10 * 60;
@@ -244,15 +246,15 @@ void PaintMiniWindow(HWND hWnd, HDC hdc, const RECT& dirty) {
             : (g_isWorkActive ? RGB(34, 197, 94) : RGB(239, 68, 68));
         DrawBarSegments(hdcMem, rcMiniBar, workSec, manualSec, targetWorkSec,
             miniBarFill, miniWorkGray ? miniBarFill : RGB(245, 158, 11));
-        std::vector<BarTooltips::Region> barToolRegions = {
+        std::vector<HoverTip::Region> barToolRegions = {
             { rcMiniBar, BuildWorkTooltip(workSec, manualSec) }
         };
         PinButtons::AddTooltips(barToolRegions, clientW);
-        BarTooltips::Update(hWnd, barToolRegions);
+        HoverTip::Update(hWnd, barToolRegions);
     } else {
-        std::vector<BarTooltips::Region> buttonRegions;
+        std::vector<HoverTip::Region> buttonRegions;
         PinButtons::AddTooltips(buttonRegions, clientW);
-        BarTooltips::Update(hWnd, buttonRegions);
+        HoverTip::Update(hWnd, buttonRegions);
     }
 
     if (g_miniTimerFlashStep > 0 && g_miniTimerFlashStep % 2 == 1) {
@@ -268,13 +270,13 @@ void PaintMiniWindow(HWND hWnd, HDC hdc, const RECT& dirty) {
 
     if (UpdateOverlay::IsVisible()) {
         UpdateOverlay::Paint(hdcMem, rcClient);
-        BarTooltips::Update(hWnd, {});
+        HoverTip::Update(hWnd, {});
     }
     buffer.Present();
 }
 
 static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom, const ThemeColors& th,
-    const HistoryColors& hc, std::vector<BarTooltips::Region>& barToolRegions) {
+    const HistoryColors& hc, std::vector<HoverTip::Region>& barToolRegions) {
     const bool isHistory = g_viewMode == ViewMode::WorkHistory;
     const bool isTimer = g_viewMode == ViewMode::IntervalTimer;
     const bool isRecurring = g_viewMode == ViewMode::Recurring;
@@ -434,8 +436,12 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
         DrawTextW(hdcMem, emptyMsg.c_str(), -1, &rcEmpty, DT_CENTER | DT_WORDBREAK);
     } else {
         if (g_viewMode == ViewMode::ActiveTasks) {
-            GroupView::PaintMain(hdcMem, g_scrollY, th, GroupDrag::DraggedGroup());
+            GroupView::PaintMain(hdcMem, g_scrollY, th, GroupDrag::HighlightedGroup());
         }
+        // The check box or marker of a selected row under the mouse: every row the click would change lights up.
+        const bool bulkHover = Selection::Count() && (g_hoverButtonType == 1 || g_hoverButtonType == 5) &&
+            g_hoverItemIndex >= 0 && g_hoverItemIndex < (int)g_displayItems.size() &&
+            Selection::Contains(g_displayItems[g_hoverItemIndex].task.id);
         for (size_t i = 0; i < g_displayItems.size(); ++i) {
             const auto& item = g_displayItems[i];
             RECT r = item.rect;
@@ -445,7 +451,6 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
             if (r.bottom < topOffset || r.top > listBottom) continue;
 
             if (!item.groupUid.empty()) { // GroupView painted it with the frame.
-                barToolRegions.push_back({ r, L"Kattintás: átnevezés\nHúzás: a csoport mozgatása" });
                 continue;
             }
 
@@ -463,8 +468,8 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
             }
 
             bool isHovered = ((int)i == g_hoverItemIndex);
-            bool isSelected = ((int)i == g_selectedIndex);
-            bool isBeingDragged = (g_taskDragging && ((int)i == g_dragSourceIndex || (int)i == GroupDrag::MergeTarget()));
+            bool isSelected = Selection::Count() ? Selection::Contains(item.task.id) : (int)i == g_selectedIndex;
+            bool isBeingDragged = (g_taskDragging && (GroupDrag::IsDragged((int)i) || (int)i == GroupDrag::MergeTarget()));
             bool isAssignedToOther = IsAssignedToOtherUser(item.task);
 
             COLORREF cardBg = isBeingDragged ? th.bgCardSelected
@@ -479,6 +484,13 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
                     : (isSelected && g_themeMode == ThemeMode::Pink ? RGB(255, 255, 255)
                         : (isSelected ? th.borderCardSelected : (isHovered ? th.borderCardHover : th.borderCard))));
 
+            const bool inBulkHover = bulkHover && isSelected && !(g_hoverButtonType == 5 && item.task.is_sync);
+            if (inBulkHover) {
+                cardBg = MixColors(cardBg, g_themeMode == ThemeMode::Pink ? RGB(255, 255, 255) : th.borderCardSelected, 25);
+            }
+            cardBg = RowFlash::Tint(item.task.id, cardBg);
+            cardBorder = RowFlash::Tint(item.task.id, cardBorder);
+
             HBRUSH hCardBrush = CreateSolidBrush(cardBg);
             HPEN hCardPen = CreatePen(PS_SOLID, (isSelected || isBeingDragged) ? 2 : 1, cardBorder);
             SelectObject(hdcMem, hCardBrush);
@@ -491,7 +503,7 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
             rcChk.top -= g_scrollY;
             rcChk.bottom -= g_scrollY;
 
-            bool chkHovered = (isHovered && g_hoverButtonType == 1);
+            bool chkHovered = ((isHovered || inBulkHover) && g_hoverButtonType == 1);
 
             if (item.task.completed) {
                 HBRUSH hChkBrush = CreateSolidBrush(chkHovered ? th.checkDoneHover : th.checkDoneBg);
@@ -594,7 +606,7 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
                 RECT rcMarker = item.markerRect;
                 rcMarker.top -= g_scrollY;
                 rcMarker.bottom -= g_scrollY;
-                bool markerHovered = isHovered && g_hoverButtonType == 5;
+                bool markerHovered = (isHovered || inBulkHover) && g_hoverButtonType == 5;
                 COLORREF markerBg = g_themeMode == ThemeMode::Pink ? RGB(183, 0, 99)
                     : (markerHovered ? th.bgCardSelected : th.bgCard);
                 COLORREF markerBorder = g_themeMode == ThemeMode::Pink ? RGB(153, 0, 82)
@@ -666,7 +678,7 @@ void PaintMainWindow(HWND hWnd, HDC hdc, const RECT& dirty) {
 
     const bool isHistory = g_viewMode == ViewMode::WorkHistory;
     const bool isTimer = g_viewMode == ViewMode::IntervalTimer;
-    std::vector<BarTooltips::Region> barToolRegions;
+    std::vector<HoverTip::Region> barToolRegions;
     const HistoryColors hc = GetHistoryColors(g_themeMode);
     HBRUSH hBrushBg = CreateSolidBrush(isHistory ? hc.background : th.bgWindow);
     FillRect(hdcMem, &rcClient, hBrushBg);
@@ -685,6 +697,7 @@ void PaintMainWindow(HWND hWnd, HDC hdc, const RECT& dirty) {
     std::wstring title = g_viewMode == ViewMode::ActiveTasks ? L"Feladatok"
         : (isHistory ? L"Munkaidő" : (isTimer ? L"Időzítő"
             : (isRecurring ? L"Ütemezett feladatok" : L"Elkészült feladatok")));
+    if (Selection::Count()) title = std::to_wstring(Selection::Count()) + L" feladat kijelölve";
     RECT rcTitle = { 14, 12, 280, 40 };
     DrawTextW(hdcMem, title.c_str(), -1, &rcTitle, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
@@ -711,7 +724,7 @@ void PaintMainWindow(HWND hWnd, HDC hdc, const RECT& dirty) {
     buffer.ClipTo(rcList);
 
     // The list keeps its tooltips while only the work bar or another strip is repainted.
-    static std::vector<BarTooltips::Region> s_listToolRegions;
+    static std::vector<HoverTip::Region> s_listToolRegions;
     RECT rcListDirty{};
     if (IntersectRect(&rcListDirty, &rcList, &dirty)) {
         PaintListArea(hdcMem, clientW, topOffset, listBottom, th, hc, barToolRegions);
@@ -805,13 +818,15 @@ void PaintMainWindow(HWND hWnd, HDC hdc, const RECT& dirty) {
         SelectObject(hdcMem, g_hFontMiniTimer);
         SetBkMode(hdcMem, TRANSPARENT);
         SetTextColor(hdcMem, g_themeMode == ThemeMode::Dark ? RGB(255, 255, 255) : RGB(0, 0, 0));
-        const std::wstring timerStatus = std::wstring(g_intervalTimer.IsPaused()
+        std::wstring timerStatus = std::wstring(g_intervalTimer.IsPaused()
             ? L"Szüneteltetve...    "
             : g_intervalTimer.IsAwaitingActivity() ? L"Munka (aktivitásra vár)    "
             : (workPhase ? L"Munka    " : L"Pihenés    ")) +
-            FormatTimerTime(secondsRemaining) + L" (" +
-            std::to_wstring(g_intervalTimer.CurrentRepetition()) + L"/" +
-            std::to_wstring(g_intervalTimer.RepetitionCount()) + L")";
+            FormatTimerTime(secondsRemaining);
+        if (g_intervalTimer.RepetitionCount() != 0) {
+            timerStatus += L" (" + std::to_wstring(g_intervalTimer.CurrentRepetition()) + L"/" +
+                std::to_wstring(g_intervalTimer.RepetitionCount()) + L")";
+        }
         RECT rcTimerLabel = { rcTimerTrack.left + 8, rcTimerTrack.top,
             rcTimerTrack.right - 8, rcTimerTrack.bottom };
         DrawTextW(hdcMem, timerStatus.c_str(), -1, &rcTimerLabel,
@@ -901,6 +916,6 @@ void PaintMainWindow(HWND hWnd, HDC hdc, const RECT& dirty) {
         UpdateOverlay::Paint(hdcMem, rcClient);
         barToolRegions.clear();
     }
-    BarTooltips::Update(hWnd, barToolRegions);
+    HoverTip::Update(hWnd, barToolRegions);
     buffer.Present();
 }

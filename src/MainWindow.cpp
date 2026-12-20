@@ -6,7 +6,8 @@
 #include "Paint.h"
 #include "UIEventHandler.h"
 #include "PopupNotice.h"
-#include "BarTooltips.h"
+#include "HoverTip.h"
+#include "ButtonHover.h"
 #include "FocusMode.h"
 #include "SettingsDialog.h"
 #include "TaskUtils.h"
@@ -31,6 +32,7 @@
 #include "SyncPoll.h"
 #include "TaskSearch.h"
 #include "GroupDrag.h"
+#include "RowFlash.h"
 #include <commctrl.h>
 #include <algorithm>
 #include <map>
@@ -228,7 +230,7 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 286, 10, 54, 28, hWnd, (HMENU)IDC_TIME_HISTORY_BTN, hInst, nullptr);
             SendMessageW(g_hTimeHistoryBtn, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
 
-            g_hWorkMeasureBtn = CreateWindowW(L"BUTTON", L"Mérés leállítása",
+            g_hWorkMeasureBtn = CreateWindowW(L"BUTTON", L"Mérés szüneteltetése",
                 WS_CHILD | BS_OWNERDRAW | WS_TABSTOP,
                 128, 10, 152, 28, hWnd, (HMENU)IDC_STOP_WORK_BTN, hInst, nullptr);
             SendMessageW(g_hWorkMeasureBtn, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
@@ -268,68 +270,20 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             TimerView::CreateControls(hWnd, hInst);
             if (g_store.timer_start_with_app) TimerView::StartConfiguredTimer();
 
-            HWND hTooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASS, nullptr,
-                WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
-                CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-                hWnd, nullptr, hInst, nullptr);
-            if (hTooltip) {
-                SendMessageW(hTooltip, TTM_SETMAXTIPWIDTH, 0, 320); // Enables multi-line tips.
-                TOOLINFOW tiSettings{};
-                tiSettings.cbSize = sizeof(TOOLINFOW);
-                tiSettings.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                tiSettings.hwnd = hWnd;
-                tiSettings.uId = (UINT_PTR)g_hSettingsBtn;
-                tiSettings.lpszText = (LPWSTR)L"Beállítások";
-                SendMessageW(hTooltip, TTM_ADDTOOL, 0, (LPARAM)&tiSettings);
-
-                TOOLINFOW tiTimer{};
-                tiTimer.cbSize = sizeof(TOOLINFOW);
-                tiTimer.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                tiTimer.hwnd = hWnd;
-                tiTimer.uId = (UINT_PTR)g_hTimerBtn;
-                tiTimer.lpszText = (LPWSTR)L"Munka/pihenés időzítő";
-                SendMessageW(hTooltip, TTM_ADDTOOL, 0, (LPARAM)&tiTimer);
-
-                TOOLINFOW tiPin{};
-                tiPin.cbSize = sizeof(TOOLINFOW);
-                tiPin.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                tiPin.hwnd = hWnd;
-                tiPin.uId = (UINT_PTR)g_hPinBtn;
-                tiPin.lpszText = (LPWSTR)L"PIN mód (fókuszvesztéskor kisméretű lista)";
-                SendMessageW(hTooltip, TTM_ADDTOOL, 0, (LPARAM)&tiPin);
-
-                TOOLINFOW tiFocus{};
-                tiFocus.cbSize = sizeof(TOOLINFOW);
-                tiFocus.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                tiFocus.hwnd = hWnd;
-                tiFocus.uId = (UINT_PTR)g_hFocusModeBtn;
-                tiFocus.lpszText = (LPWSTR)L"Fókusz mód (zároláskor automatikusan kikapcsol)";
-                SendMessageW(hTooltip, TTM_ADDTOOL, 0, (LPARAM)&tiFocus);
-
-                TOOLINFOW tiClose{};
-                tiClose.cbSize = sizeof(TOOLINFOW);
-                tiClose.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                tiClose.hwnd = hWnd;
-                tiClose.uId = (UINT_PTR)g_hCloseBtn;
-                tiClose.lpszText = (LPWSTR)L"Bezárás (PIN módból kilépés)";
-                SendMessageW(hTooltip, TTM_ADDTOOL, 0, (LPARAM)&tiClose);
-
-                TOOLINFOW tiManualWork{};
-                tiManualWork.cbSize = sizeof(TOOLINFOW);
-                tiManualWork.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                tiManualWork.hwnd = hWnd;
-                tiManualWork.uId = (UINT_PTR)g_hManualWorkBtn;
-                tiManualWork.lpszText = (LPWSTR)L"Manuális munkaidő szerkesztése";
-                SendMessageW(hTooltip, TTM_ADDTOOL, 0, (LPARAM)&tiManualWork);
-
-                TOOLINFOW tiStopWork{};
-                tiStopWork.cbSize = sizeof(TOOLINFOW);
-                tiStopWork.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                tiStopWork.hwnd = hWnd;
-                tiStopWork.uId = (UINT_PTR)g_hWorkMeasureBtn;
-                tiStopWork.lpszText = (LPWSTR)L"Engedélyezve a program nem méri az idődet újraindításig vagy visszakapcsolásig";
-                SendMessageW(hTooltip, TTM_ADDTOOL, 0, (LPARAM)&tiStopWork);
+            for (HWND button : { g_hFocusModeBtn, g_hTimeHistoryBtn, g_hToggleViewBtn, g_hManualWorkBtn,
+                g_hTimerBtn, g_hSettingsBtn, g_hPinBtn, g_hCloseBtn }) {
+                ButtonHover::Attach(button);
             }
+            HoverTip::SetControl(g_hSettingsBtn, L"Beállítások");
+            HoverTip::SetControl(g_hTimerBtn, L"Munka/pihenés időzítő");
+            HoverTip::SetControl(g_hPinBtn, L"PIN mód (fókuszvesztéskor kisméretű lista)");
+            HoverTip::SetControl(g_hFocusModeBtn, L"Fókusz mód (zároláskor automatikusan kikapcsol)");
+            HoverTip::SetControl(g_hCloseBtn, L"Letevés");
+            HoverTip::SetControl(g_hManualWorkBtn, L"Manuális munkaidő szerkesztése");
+            HoverTip::SetControl(g_hWorkMeasureBtn, [](HWND) -> std::wstring {
+                return g_workMeasurementStopped ? L"Munkaidő mérésének folytatása"
+                    : L"Munkaidőd mérésének szüneteltetése visszakapcsolásig";
+            });
 
             g_hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
@@ -347,15 +301,7 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
                 577, 56, 31, 28, hWnd, (HMENU)IDC_SYNC_TOGGLE_BTN, hInst, nullptr);
 
-            if (hTooltip) {
-                TOOLINFOW tiSyncToggle{};
-                tiSyncToggle.cbSize = sizeof(TOOLINFOW);
-                tiSyncToggle.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                tiSyncToggle.hwnd = hWnd;
-                tiSyncToggle.uId = (UINT_PTR)g_hSyncToggleBtn;
-                tiSyncToggle.lpszText = LPSTR_TEXTCALLBACKW; // Text depends on the selection (SyncPicker).
-                SendMessageW(hTooltip, TTM_ADDTOOL, 0, (LPARAM)&tiSyncToggle);
-            }
+            HoverTip::SetControl(g_hSyncToggleBtn, [](HWND) { return SyncPicker::ButtonTooltip(); });
             RecurringView::CreateControls(hWnd, hInst);
 
             Hotkeys::RegisterAll(hWnd);
@@ -418,6 +364,7 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_TIMER: {
             if (MemoryTrim::HandleTimer(hWnd, wParam)) return 0;
             if (GroupDrag::HandleTimer(hWnd, wParam)) return 0;
+            if (RowFlash::HandleTimer(wParam)) return 0;
             if (PinList::HandleTimer(hWnd, wParam)) return 0;
             if (wParam == IDT_MINI_TIMER_FLASH) {
                 if (!g_isMiniMode || !g_pinMode || !IsWindowVisible(hWnd)) {
@@ -672,8 +619,6 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
 
         case WM_NOTIFY: {
-            if (BarTooltips::HandleNotify(lParam)) return 0;
-            if (SyncPicker::HandleTooltipNotify(lParam, g_hSyncToggleBtn)) return 0;
             if (RecurringView::HandleNotify(lParam)) return 0;
             break;
         }
@@ -752,11 +697,16 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 }
                 return MainProc(hWnd, WM_LBUTTONDOWN, wParam, lParam);
             }
+            // Quick Shift / Ctrl clicks select, they do not edit.
+            if (wParam & (MK_SHIFT | MK_CONTROL)) return MainProc(hWnd, WM_LBUTTONDOWN, wParam, lParam);
             int mx = GET_X_LPARAM(lParam);
             int my = GET_Y_LPARAM(lParam) + g_scrollY;
             if (g_viewMode == ViewMode::ActiveTasks) {
                 for (size_t i = 0; i < g_displayItems.size(); ++i) {
                     const auto& item = g_displayItems[i];
+                    if (!item.groupUid.empty() && PtInRect(&item.rect, { mx, my })) {
+                        return MainProc(hWnd, WM_LBUTTONDOWN, wParam, lParam); // Quick clicks on the arrow.
+                    }
                     if (item.isHeader) continue;
                     if (PtInRect(&item.checkRect, { mx, my }) ||
                         (item.optionsRect.right > 0 && PtInRect(&item.optionsRect, { mx, my })) ||
@@ -801,6 +751,10 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
         }
+
+        case WM_SHOWWINDOW:
+            if (!wParam) HoverTip::Hide();
+            break;
 
         case WM_ERASEBKGND:
             return 1;

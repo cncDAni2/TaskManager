@@ -4,13 +4,13 @@
 // order and visibility (pin_buttons, e.g. "timer,-add,focus,-mute,-pin,drag", - = hidden; a
 // file without "add" gets it hidden right after the timer), right-aligned
 // layout, rounded window-region tabs, painting (idle = no fill or border, on = blue), tooltips via
-// BarTooltips, clicks (a double click on the move handle, in MainWindow, opens the main window).
+// HoverTip, clicks (a double click on the move handle, in MainWindow, opens the main window).
 // While the task list can be hidden (PinList mode other than always) and no button is on the strip, a status ring stands there instead: its tooltip tells how to leave PIN
 // mode, a click opens the main window.
 // The timer pause and next buttons press the timer view's Szünet/Folytatás and Következő buttons, or
 // Start with the saved settings while the timer is not running; icons and presses: PinTimerButtons.h.
 
-#include "BarTooltips.h"
+#include "HoverTip.h"
 #include <windows.h>
 #include <array>
 #include <string>
@@ -59,7 +59,7 @@ void DrawPreviewIcon(HDC hdc, const RECT& rc, Id id, COLORREF color);
 bool GetRect(int clientWidth, Id id, RECT& rect);
 void AddToRegion(HRGN region, int clientWidth);
 void Paint(HDC hdc, int clientWidth);
-void AddTooltips(std::vector<BarTooltips::Region>& regions, int clientWidth);
+void AddTooltips(std::vector<HoverTip::Region>& regions, int clientWidth);
 // True once each time the timer's run state (stopped / running / paused) differs from the last call:
 // the pause and next icons then need a repaint.
 bool TimerStateChanged();

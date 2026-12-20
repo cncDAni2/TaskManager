@@ -163,7 +163,7 @@ std::wstring Spoken(LauraProtocol::Announce kind) {
 
 // Called before the timer counts the finished round, so the last round is still the current one.
 void AudioCue::PlayTimerWorkMelody() {
-    if (g_intervalTimer.CurrentRepetition() >= g_intervalTimer.RepetitionCount()) {
+    if (g_intervalTimer.IsLastRepetition()) {
         Cue(1, "idozito_vege", Spoken(LauraProtocol::Announce::TimerEnd));
     } else {
         Cue(1, "munka", Spoken(LauraProtocol::Announce::Work));

@@ -4,14 +4,13 @@
 #include "UIEventHandler.h"
 #include "UndoToast.h"
 #include "TaskSearch.h"
-#include <commctrl.h>
+#include "HoverTip.h"
 #include <algorithm>
 #include <string>
 
 namespace {
 HWND g_hCleanupEdit = nullptr;
 HWND g_hCleanupBtn = nullptr;
-HWND g_hCleanupTooltip = nullptr;
 constexpr int DAY_SECONDS = 24 * 60 * 60;
 
 bool IsHistoryView() {
@@ -22,16 +21,6 @@ int ReadValue() {
     wchar_t text[8]{};
     GetWindowTextW(g_hCleanupEdit, text, 8);
     return _wtoi(text);
-}
-
-void SetTooltip(const wchar_t* text) {
-    if (!g_hCleanupTooltip) return;
-    TOOLINFOW tool{};
-    tool.cbSize = sizeof(tool);
-    tool.hwnd = GetParent(g_hCleanupBtn);
-    tool.uId = reinterpret_cast<UINT_PTR>(g_hCleanupBtn);
-    tool.lpszText = const_cast<LPWSTR>(text);
-    SendMessageW(g_hCleanupTooltip, TTM_UPDATETIPTEXTW, 0, (LPARAM)&tool);
 }
 
 void RefreshView(HWND hWnd) {
@@ -101,20 +90,6 @@ void Cleanup::CreateControls(HWND parent, HINSTANCE instance) {
     g_hCleanupBtn = CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW,
         0, 0, 250, 26, parent, (HMENU)IDC_CLEANUP_BTN, instance, nullptr);
     SendMessageW(g_hCleanupBtn, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
-
-    g_hCleanupTooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
-        WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-        parent, nullptr, instance, nullptr);
-    if (g_hCleanupTooltip) {
-        SendMessageW(g_hCleanupTooltip, TTM_SETMAXTIPWIDTH, 0, 320);
-        TOOLINFOW tool{};
-        tool.cbSize = sizeof(tool);
-        tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-        tool.hwnd = parent;
-        tool.uId = reinterpret_cast<UINT_PTR>(g_hCleanupBtn);
-        tool.lpszText = const_cast<LPWSTR>(L"");
-        SendMessageW(g_hCleanupTooltip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
-    }
 }
 
 static bool HasControls() {
@@ -147,9 +122,9 @@ void Cleanup::UpdateVisibility(int clientWidth) {
     SetWindowTextW(g_hCleanupEdit, std::to_wstring(value).c_str());
     const wchar_t* label = history ? L"hétnél régebbi idők törlése" : L"napnál régebbi feladatok törlése";
     SetWindowTextW(g_hCleanupBtn, label);
-    SetTooltip(history
-        ? L"Törli a mért és kézi munkaidőket, a mostani hetet és az előtte lévő megadott számú hetet megtartva. Előtte megerősítést kér."
-        : L"Törli azokat az elkészült feladatokat, amelyek a megadott számú napnál régebben készültek el. Előtte megerősítést kér.");
+    HoverTip::SetControl(g_hCleanupBtn, history
+        ? L"Törli a mért és kézi munkaidőket, a mostani hetet és az előtte lévő megadott számú hetet megtartva."
+        : L"Törli azokat az elkészült feladatokat, amelyek a megadott számú napnál régebben készültek el.");
 
     // Floats over the list's top-right corner, which the date/column header row leaves free.
     constexpr int height = 22;

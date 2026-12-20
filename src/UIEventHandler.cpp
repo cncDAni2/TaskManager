@@ -1,4 +1,7 @@
 #include "UIEventHandler.h"
+#include "ButtonHover.h"
+#include "MenuIcons.h"
+#include "Selection.h"
 #include "UndoToast.h"
 #include "SyncPicker.h"
 #include "Cleanup.h"
@@ -19,6 +22,7 @@
 #include "StateToast.h"
 #include "TaskSearch.h"
 #include "GroupDrag.h"
+#include "GroupView.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <cwctype>
@@ -28,7 +32,7 @@ void SetWorkMeasurementStopped(bool stopped) {
     g_workMeasurementStopped = stopped;
     g_isWorkActive = false;
     SetWindowTextW(g_hWorkMeasureBtn,
-        stopped ? L"Mérés indítása" : L"Mérés leállítása");
+        stopped ? L"Mérés folytatása" : L"Mérés szüneteltetése");
     g_store.Save();
     if (g_hWorkMeasureBtn) InvalidateRect(g_hWorkMeasureBtn, nullptr, TRUE);
     if (g_hWnd) InvalidateRect(g_hWnd, nullptr, FALSE);
@@ -93,19 +97,48 @@ int ShowCenteredMessageBox(HWND owner, const std::wstring& text, const wchar_t* 
 }
 namespace {
 
-void DeleteTaskWithUndo(HWND hWnd, int taskId) {
+void ClampSelectedIndex() {
+    if (g_selectedIndex >= (int)g_displayItems.size()) g_selectedIndex = (int)g_displayItems.size() - 1;
+}
+
+// `ids` of the actions below: Selection::TargetsOf the row they were started on.
+void DeleteTasksWithUndo(HWND hWnd, const std::vector<int>& ids) {
     CommitInlineEdit();
-    UndoToast::DeleteTasks({ taskId });
+    if (ids.size() > 1) { // Leaves the focus where the first of them was.
+        for (size_t i = 0; i < g_displayItems.size(); ++i) {
+            if (g_displayItems[i].isHeader || g_displayItems[i].task.id != ids.front()) continue;
+            g_selectedIndex = (int)i;
+            break;
+        }
+    }
+    UndoToast::DeleteTasks(ids);
     UpdateControlsVisibility();
     RecalculateLayout();
-    if (g_selectedIndex >= (int)g_displayItems.size()) g_selectedIndex = (int)g_displayItems.size() - 1;
+    ClampSelectedIndex();
     SetFocus(hWnd);
     InvalidateRect(hWnd, nullptr, TRUE);
 }
 
-void TogglePinHidden(HWND hWnd, int taskId) {
-    g_store.TogglePinHidden(taskId);
+void SetPinHidden(HWND hWnd, const std::vector<int>& ids, bool hidden) {
+    g_store.SetPinHidden(ids, hidden);
     RecalculateLayout();
+    InvalidateRect(hWnd, nullptr, FALSE);
+}
+
+void SetCompleted(HWND hWnd, const std::vector<int>& ids, bool completed) {
+    g_store.SetCompleted(ids, completed);
+    UpdateControlsVisibility();
+    RecalculateLayout();
+    ClampSelectedIndex();
+    InvalidateRect(hWnd, nullptr, TRUE);
+}
+
+// Shift + arrow: extends the selection, staying in the group (or outside the groups).
+void ExtendSelection(HWND hWnd, int direction) {
+    const int next = Selection::Step(g_displayItems, g_selectedIndex, direction);
+    if (next < 0) return;
+    Selection::ExtendTo(g_displayItems, next, g_selectedIndex);
+    EnsureVisible(g_selectedIndex);
     InvalidateRect(hWnd, nullptr, FALSE);
 }
 
@@ -130,20 +163,34 @@ void ShowTaskOptionsMenu(HWND hWnd, int itemIndex, const POINT* at = nullptr) {
 
     const Task task = g_displayItems[resolvedIndex].task;
     const RECT optionsRect = g_displayItems[resolvedIndex].optionsRect;
-    g_selectedIndex = resolvedIndex;
+    Selection::FocusRow(g_displayItems, resolvedIndex, g_selectedIndex);
+    const std::vector<int> ids = Selection::TargetsOf(g_displayItems, resolvedIndex);
+    const bool many = ids.size() > 1;
+    const std::wstring count = std::to_wstring(ids.size()) + L" feladat ";
+    InvalidateRect(hWnd, nullptr, FALSE);
 
-    enum : UINT { MenuDelete = 1, MenuEdit, MenuToggleCompleted, MenuPinHidden, MenuLeaveGroup };
+    enum : UINT { MenuDelete = 1, MenuEdit, MenuToggleCompleted, MenuPinHidden, MenuLeaveGroup, MenuCreateGroup };
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
-    AppendMenuW(menu, MF_STRING, MenuDelete, L"Törlés (Delete)");
-    AppendMenuW(menu, MF_STRING, MenuEdit, L"Szerkesztés (Enter)");
-    AppendMenuW(menu, MF_STRING, MenuToggleCompleted,
-        task.completed ? L"Újra megnyitás (Space)" : L"Késznek jelölés (Space)");
-    if (task.completed) EnableMenuItem(menu, MenuEdit, MF_BYCOMMAND | MF_GRAYED);
+    MenuIcons icons(menu);
+    const auto append = [&](UINT id, MenuIcons::Icon icon, const wchar_t* one, const wchar_t* several) {
+        AppendMenuW(menu, MF_STRING, id, many ? (count + several).c_str() : one);
+        icons.Set(id, icon);
+    };
+    append(MenuDelete, MenuIcons::Delete, L"Törlés (Delete)", L"törlése (Delete)");
+    if (!many) append(MenuEdit, MenuIcons::Edit, L"Szerkesztés (Enter)", L"");
+    if (task.completed) append(MenuToggleCompleted, MenuIcons::Reopen, L"Újra megnyitás (Space)", L"újra megnyitása (Space)");
+    else append(MenuToggleCompleted, MenuIcons::Complete, L"Késznek jelölés (Space)", L"késznek jelölése (Space)");
+    if (task.completed && !many) EnableMenuItem(menu, MenuEdit, MF_BYCOMMAND | MF_GRAYED);
     if (g_viewMode == ViewMode::ActiveTasks) {
-        AppendMenuW(menu, MF_STRING, MenuPinHidden, task.pin_hidden
-            ? L"Megjelenítés a PIN ablakban (Shift+Delete)" : L"Elrejtés a PIN ablak elől (Shift+Delete)");
-        if (!task.group_uid.empty()) AppendMenuW(menu, MF_STRING, MenuLeaveGroup, L"Kivétel a csoportból");
+        if (task.pin_hidden) append(MenuPinHidden, MenuIcons::Eye, L"Megjelenítés a PIN ablakban (Shift+Delete)",
+            L"megjelenítése a PIN ablakban (Shift+Delete)");
+        else append(MenuPinHidden, MenuIcons::HiddenEye, L"Elrejtés a PIN ablak elől (Shift+Delete)",
+            L"elrejtése a PIN ablak elől (Shift+Delete)");
+        if (!task.group_uid.empty()) append(MenuLeaveGroup, MenuIcons::CheckedBox, L"Kivétel a csoportból", L"kivétele a csoportból");
+        else if (std::none_of(g_displayItems.begin(), g_displayItems.end(), [&ids](const DisplayItem& row) {
+            return !row.isHeader && row.task.completed && std::find(ids.begin(), ids.end(), row.task.id) != ids.end();
+        })) append(MenuCreateGroup, MenuIcons::EmptyBox, L"Csoportba", L"csoportba helyezése"); // Finished tasks leave their group.
     }
 
     POINT menuPoint = at ? POINT{ UiScale::Px(at->x), UiScale::Px(at->y) }
@@ -160,25 +207,28 @@ void ShowTaskOptionsMenu(HWND hWnd, int itemIndex, const POINT* at = nullptr) {
     SetFocus(hWnd);
 
     if (command == MenuDelete) {
-        DeleteTaskWithUndo(hWnd, task.id);
+        DeleteTasksWithUndo(hWnd, ids);
     } else if (command == MenuEdit) {
         StartInlineEdit(resolvedIndex);
     } else if (command == MenuPinHidden) {
-        TogglePinHidden(hWnd, task.id);
+        SetPinHidden(hWnd, ids, !task.pin_hidden);
     } else if (command == MenuLeaveGroup) {
-        g_store.RemoveFromGroup(g_sessionActiveTaskIds, task.id);
+        for (int id : ids) g_store.RemoveFromGroup(g_sessionActiveTaskIds, id);
         g_store.active_order = g_sessionActiveTaskIds;
         g_store.SaveLocal();
         g_selectedIndex = -1; // A row index from before the move.
         RecalculateLayout();
         InvalidateRect(hWnd, nullptr, FALSE);
+    } else if (command == MenuCreateGroup) {
+        GroupSnapshot before = g_store.SnapshotGroups(g_sessionActiveTaskIds);
+        const std::string group = g_store.CreateGroup(g_sessionActiveTaskIds, ids);
+        g_store.active_order = g_sessionActiveTaskIds;
+        g_store.SaveLocal();
+        RecalculateLayout();
+        if (!group.empty()) StartGroupRename(group, std::move(before));
     } else if (command == MenuToggleCompleted) {
         CommitInlineEdit();
-        g_store.ToggleCompleted(task.id);
-        UpdateControlsVisibility();
-        RecalculateLayout();
-        if (g_selectedIndex >= (int)g_displayItems.size()) g_selectedIndex = (int)g_displayItems.size() - 1;
-        InvalidateRect(hWnd, nullptr, TRUE);
+        SetCompleted(hWnd, ids, !task.completed);
     }
 }
 }
@@ -198,6 +248,7 @@ bool HandleKeyDown(HWND hWnd, WPARAM wParam) {
         return true;
     } else if (wParam == VK_TAB) {
         bool isShift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        Selection::Clear();
         if (isShift) {
             int prevIdx = g_selectedIndex - 1;
             while (prevIdx >= 0 && g_displayItems[prevIdx].isHeader) prevIdx--;
@@ -228,7 +279,13 @@ bool HandleKeyDown(HWND hWnd, WPARAM wParam) {
             }
         }
         return true;
+    } else if ((wParam == VK_UP || wParam == VK_DOWN) && g_selectedIndex >= 0 &&
+        (GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        ExtendSelection(hWnd, wParam == VK_UP ? -1 : 1);
+        return true;
     } else if (wParam == VK_UP) {
+        if (Selection::Count()) InvalidateRect(hWnd, nullptr, FALSE);
+        Selection::Clear();
         int prevIdx = g_selectedIndex - 1;
         while (prevIdx >= 0 && g_displayItems[prevIdx].isHeader) prevIdx--;
         if (prevIdx >= 0) {
@@ -244,6 +301,8 @@ bool HandleKeyDown(HWND hWnd, WPARAM wParam) {
         }
         return true;
     } else if (wParam == VK_DOWN) {
+        if (Selection::Count()) InvalidateRect(hWnd, nullptr, FALSE);
+        Selection::Clear();
         int nextIdx = g_selectedIndex + 1;
         while (nextIdx < (int)g_displayItems.size() && g_displayItems[nextIdx].isHeader) nextIdx++;
         if (nextIdx < (int)g_displayItems.size()) {
@@ -256,10 +315,7 @@ bool HandleKeyDown(HWND hWnd, WPARAM wParam) {
         if (g_selectedIndex >= 0 && g_selectedIndex < (int)g_displayItems.size()) {
             const auto& item = g_displayItems[g_selectedIndex];
             if (!item.isHeader) {
-                g_store.ToggleCompleted(item.task.id);
-                UpdateControlsVisibility();
-                RecalculateLayout();
-                InvalidateRect(hWnd, nullptr, TRUE);
+                SetCompleted(hWnd, Selection::TargetsOf(g_displayItems, g_selectedIndex), !item.task.completed);
             }
         }
         return true;
@@ -274,10 +330,10 @@ bool HandleKeyDown(HWND hWnd, WPARAM wParam) {
             if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
                 // Never falls through to deleting: Shift+Delete elsewhere does nothing.
                 if (!item.isHeader && !g_isMiniMode && g_viewMode == ViewMode::ActiveTasks) {
-                    TogglePinHidden(hWnd, item.task.id);
+                    SetPinHidden(hWnd, Selection::TargetsOf(g_displayItems, g_selectedIndex), !item.task.pin_hidden);
                 }
             } else if (!item.isHeader) {
-                DeleteTaskWithUndo(hWnd, item.task.id);
+                DeleteTasksWithUndo(hWnd, Selection::TargetsOf(g_displayItems, g_selectedIndex));
             }
         }
         return true;
@@ -298,7 +354,7 @@ bool HandleRButtonUp(HWND hWnd, LPARAM lParam) {
         if (item.isHeader || item.optionsRect.right <= 0 || !PtInRect(&item.rect, content)) continue;
         // Selects the task like a left click, visibly before the menu opens.
         CommitInlineEdit();
-        g_selectedIndex = (int)i;
+        Selection::FocusRow(g_displayItems, (int)i, g_selectedIndex);
         SetFocus(hWnd);
         InvalidateRect(hWnd, nullptr, FALSE);
         UpdateWindow(hWnd);
@@ -417,10 +473,28 @@ bool HandleLButtonDown(HWND hWnd, LPARAM lParam) {
     }
 
     int my = clickRawY + g_scrollY;
+    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
 
     for (size_t i = 0; i < g_displayItems.size(); ++i) {
         const auto& item = g_displayItems[i];
+        // Shift / Ctrl + click anywhere on a row or header only selects.
+        if ((shift || ctrl) && PtInRect(&item.rect, { mx, my })) {
+            CommitInlineEdit();
+            if (shift) Selection::ExtendTo(g_displayItems, (int)i, g_selectedIndex);
+            else Selection::Toggle(g_displayItems, (int)i, g_selectedIndex);
+            SetFocus(hWnd);
+            InvalidateRect(hWnd, nullptr, FALSE);
+            return true;
+        }
+
         if (!item.groupUid.empty() && PtInRect(&item.rect, { mx, my })) {
+            if (mx < item.rect.left + GroupView::NAME_LEFT) {
+                const std::string group = item.groupUid;
+                CommitInlineEdit();
+                GroupView::ToggleCollapsed(group);
+                return true;
+            }
             CommitInlineEdit();
             g_dragPotentialSourceIndex = (int)i; // A click renames, a drag moves the group.
             g_dragStartMouseY = clickRawY;
@@ -439,16 +513,13 @@ bool HandleLButtonDown(HWND hWnd, LPARAM lParam) {
             return true;
         } else if (PtInRect(&item.checkRect, { mx, my })) {
             CommitInlineEdit();
-            g_selectedIndex = (int)i;
-            g_store.ToggleCompleted(item.task.id);
-            UpdateControlsVisibility();
-            RecalculateLayout();
+            Selection::FocusRow(g_displayItems, (int)i, g_selectedIndex);
+            SetCompleted(hWnd, Selection::TargetsOf(g_displayItems, (int)i), !item.task.completed);
             SetFocus(hWnd);
-            InvalidateRect(hWnd, nullptr, TRUE);
             return true;
         } else if (!item.task.is_sync && item.markerRect.right > 0 && PtInRect(&item.markerRect, { mx, my })) {
             CommitInlineEdit();
-            g_store.CycleMarker(item.task.id);
+            g_store.CycleMarker(item.task.id, Selection::TargetsOf(g_displayItems, (int)i));
             RecalculateLayout();
             SetFocus(hWnd);
             InvalidateRect(hWnd, nullptr, FALSE);
@@ -467,11 +538,13 @@ bool HandleLButtonDown(HWND hWnd, LPARAM lParam) {
             StartInlineEdit((int)i);
             return true;
         } else if (PtInRect(&item.deleteRect, { mx, my })) {
-            DeleteTaskWithUndo(hWnd, item.task.id);
+            DeleteTasksWithUndo(hWnd, { item.task.id });
             return true;
         } else if (PtInRect(&item.rect, { mx, my })) {
             CommitInlineEdit();
-            g_selectedIndex = (int)i;
+            // A selected row keeps the selection for a drag; a plain click drops it on release.
+            if (g_viewMode != ViewMode::ActiveTasks) Selection::Clear();
+            Selection::FocusRow(g_displayItems, (int)i, g_selectedIndex);
             if (g_viewMode == ViewMode::ActiveTasks) {
                 g_dragPotentialSourceIndex = (int)i;
                 g_dragStartMouseY = clickRawY;
@@ -483,6 +556,11 @@ bool HandleLButtonDown(HWND hWnd, LPARAM lParam) {
         }
     }
     CommitInlineEdit();
+    if (Selection::Count() && !shift && !ctrl) { // Not by a missed Shift / Ctrl click.
+        Selection::Clear();
+        g_selectedIndex = -1;
+        InvalidateRect(hWnd, nullptr, FALSE);
+    }
     return true;
 }
 
@@ -548,6 +626,11 @@ bool HandleMouseMove(HWND hWnd, LPARAM lParam) {
     if (!isSbHover) {
         for (size_t i = 0; i < g_displayItems.size(); ++i) {
             const auto& item = g_displayItems[i];
+            if (!item.groupUid.empty() && mx < item.rect.left + GroupView::NAME_LEFT && PtInRect(&item.rect, { mx, my })) {
+                newHoverIdx = (int)i;
+                newHoverBtn = GroupView::ARROW_HOVER;
+                break;
+            }
             if (item.isHeader) continue;
             if (PtInRect(&item.rect, { mx, my })) {
                 newHoverIdx = (int)i;
@@ -590,6 +673,8 @@ bool HandleLButtonUp(HWND hWnd, LPARAM lParam) {
     }
 
     if (g_taskDragging) {
+        std::optional<GroupSnapshot> before;
+        if (GroupDrag::MergeTarget() != -1) before = g_store.SnapshotGroups(g_sessionActiveTaskIds);
         const std::string newGroup = GroupDrag::Apply(g_dragSourceIndex);
 
         g_taskDragging = false;
@@ -605,14 +690,15 @@ bool HandleLButtonUp(HWND hWnd, LPARAM lParam) {
         }
         // Both are row indexes from before the move: the click's selection now points at another
         // task, and hover was frozen during the drag, so take it from the cursor again.
-        g_selectedIndex = -1;
+        // A moved multi-selection stays: RecalculateLayout found its rows again by task.
+        if (!Selection::Count()) g_selectedIndex = -1;
         g_hoverItemIndex = -1;
         g_hoverButtonType = 0;
         POINT cursor{};
         UiScale::CursorPos(hWnd, &cursor);
         HandleMouseMove(hWnd, MAKELPARAM(cursor.x, cursor.y));
         InvalidateRect(hWnd, nullptr, FALSE);
-        if (!newGroup.empty()) StartGroupRename(newGroup);
+        if (!newGroup.empty()) StartGroupRename(newGroup, std::move(before));
         return true;
     }
 
@@ -627,8 +713,14 @@ bool HandleLButtonUp(HWND hWnd, LPARAM lParam) {
             return true;
         }
 
+        if (!g_isMiniMode && Selection::Count()) {
+            Selection::Clear();
+            InvalidateRect(hWnd, nullptr, FALSE);
+        }
+
         if (g_isMiniMode && clickedIdx >= 0 && clickedIdx < (int)g_displayItems.size()) {
             int targetTaskId = g_displayItems[clickedIdx].task.id;
+            g_store.SetGroupCollapsed(std::string(g_displayItems[clickedIdx].task.group_uid), false); // It needs a row.
             g_viewMode = ViewMode::ActiveTasks;
             ExitMiniMode(false);
             SetForegroundWindow(g_hWnd);
@@ -910,6 +1002,7 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
         COLORREF buttonBorder = isMeasurementStopped ? RGB(255, 255, 255)
             : (isPink ? (isSelected ? th.bgHeader : th.borderCard)
                 : (isDark ? RGB(82, 82, 82) : (isSelected ? th.borderCardHover : restingBorder)));
+        buttonBg = ButtonHover::Background(pDIS->hwndItem, buttonBg);
         HBRUSH brush = CreateSolidBrush(buttonBg);
         HPEN pen = CreatePen(PS_SOLID, 1, buttonBorder);
         HGDIOBJ oldBrush = SelectObject(pDIS->hDC, brush);
@@ -952,7 +1045,7 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
         : (isDarkTheme ? RGB(82, 82, 82) : restingBorder);
 
     if (pDIS->CtlID == IDC_FOCUS_MODE_BTN) {
-        COLORREF bgBtn = g_focusMode ? RGB(30, 58, 138) : iconButtonBg;
+        COLORREF bgBtn = ButtonHover::Background(pDIS->hwndItem, g_focusMode ? RGB(30, 58, 138) : iconButtonBg);
         COLORREF borderBtn = g_focusMode ? RGB(30, 64, 175) : iconButtonBorder;
         COLORREF iconColor = isPink || g_focusMode ? RGB(255, 255, 255)
             : (isSelected ? th.textPrimary : th.textSecondary);
@@ -987,6 +1080,7 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
             borderBtn = restingBorder;
             pinColor = isPink ? RGB(255, 255, 255) : th.textSecondary;
         }
+        bgBtn = ButtonHover::Background(pDIS->hwndItem, bgBtn);
 
         HBRUSH hBr = CreateSolidBrush(bgBtn);
         HPEN hPen = CreatePen(PS_SOLID, 1, borderBtn);
@@ -1007,6 +1101,7 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
         COLORREF bgBtn = selected ? RGB(30, 58, 138)
             : (isPink ? pinkButtonBg : (isDarkTheme ? RGB(60, 60, 60) : th.bgHeader));
         COLORREF borderBtn = selected ? RGB(30, 64, 175) : (isDarkTheme ? RGB(82, 82, 82) : restingBorder);
+        bgBtn = ButtonHover::Background(pDIS->hwndItem, bgBtn);
         COLORREF iconColor = selected || isPink ? RGB(255, 255, 255) : th.textSecondary;
         HBRUSH brush = CreateSolidBrush(bgBtn);
         HPEN pen = CreatePen(PS_SOLID, 1, borderBtn);
@@ -1029,6 +1124,7 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
                 : (isDarkTheme ? RGB(60, 60, 60) : (isSelected ? RGB(226, 232, 240) : RGB(248, 250, 252))));
         COLORREF borderBtn = active ? RGB(30, 64, 175)
             : (isDarkTheme ? RGB(82, 82, 82) : (isPink ? th.borderSep : restingBorder));
+        bgBtn = ButtonHover::Background(pDIS->hwndItem, bgBtn);
         COLORREF iconColor = active || isPink ? RGB(255, 255, 255)
             : (isDarkTheme ? th.textSecondary : RGB(71, 85, 105));
 

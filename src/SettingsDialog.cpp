@@ -3,6 +3,7 @@
 #include "Drawing.h"
 #include "ExcludedApps.h"
 #include "HotkeyDialog.h"
+#include "HoverTip.h"
 #include "LauraLink.h"
 #include "Hotkeys.h"
 #include "Layout.h"
@@ -53,7 +54,6 @@ namespace {
     // Working copy of every value, so the dialog content can be rebuilt without losing edits.
     struct DialogState {
         HWND owner = nullptr;
-        HWND tooltip = nullptr;
         HWND themeCombo = nullptr;
         HWND resetTime = nullptr;
         HWND soundsCheckbox = nullptr;
@@ -85,17 +85,6 @@ namespace {
             x, y, width, height, dialog, (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
         if (control && font) SendMessageW(control, WM_SETFONT, (WPARAM)font, TRUE);
         return control;
-    }
-
-    void AddTooltip(HWND tooltip, HWND dialog, HWND control, const wchar_t* text) {
-        if (!tooltip || !control) return;
-        TOOLINFOW tool{};
-        tool.cbSize = sizeof(tool);
-        tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-        tool.hwnd = dialog;
-        tool.uId = reinterpret_cast<UINT_PTR>(control);
-        tool.lpszText = const_cast<LPWSTR>(text);
-        SendMessageW(tooltip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
     }
 
     std::wstring ReadText(HWND control) {
@@ -154,13 +143,7 @@ namespace {
         constexpr int left = 12;
         const int right = client.right - 12;
 
-        state->tooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
-            WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
-            CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-            hWnd, nullptr, GetModuleHandleW(nullptr), nullptr);
-        if (state->tooltip) SendMessageW(state->tooltip, TTM_SETMAXTIPWIDTH, 0, 380);
-
-        const int groupBottom = SettingsSyncRows::Create(hWnd, state->tooltip, state->syncRows,
+        const int groupBottom = SettingsSyncRows::Create(hWnd, state->syncRows,
             state->syncControls, 12, left, right);
 
         // Uniform rows below the sync table: label | separator | 28px control, vertically centered.
@@ -198,20 +181,20 @@ namespace {
         state->soundsCheckbox = CreateChild(hWnd, L"BUTTON", L"Engedélyezve",
             WS_TABSTOP | BS_AUTOCHECKBOX, 184, controlY(ROW), 190, 28, IDC_SETTINGS_SOUNDS, g_hFontNormal);
         SendMessageW(state->soundsCheckbox, BM_SETCHECK, g_store.sounds_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-        AddTooltip(state->tooltip, hWnd, soundsLabel, soundsHelp);
-        AddTooltip(state->tooltip, hWnd, state->soundsCheckbox, soundsHelp);
+        HoverTip::SetControl(soundsLabel, soundsHelp);
+        HoverTip::SetControl(state->soundsCheckbox, soundsHelp);
         top += ROW;
 
         CreateRow(hWnd, L"Gyorsbillentyűk", top, ROW, false);
         HWND hotkeysButton = CreateChild(hWnd, L"BUTTON", L"Beállítás...",
             WS_TABSTOP | BS_PUSHBUTTON, 184, controlY(ROW), 120, 28, IDC_SETTINGS_HOTKEYS, g_hFontNormal);
-        AddTooltip(state->tooltip, hWnd, hotkeysButton,
+        HoverTip::SetControl(hotkeysButton,
             L"A főablak, a PIN mód, a hangok némításának és a fókusz módnak bárhonnan működő billentyűkombinációi.");
         top += ROW;
 
         HWND pinButtonsLabel = CreateRow(hWnd, L"PIN mód gyorsgombok", top, ROW, true);
         PinButtonsEditor::Create(hWnd, 184, controlY(ROW), IDC_SETTINGS_PIN_BUTTONS, SETTINGS_DIALOG_BG);
-        AddTooltip(state->tooltip, hWnd, pinButtonsLabel,
+        HoverTip::SetControl(pinButtonsLabel,
             L"A kitűzött (PIN) ablak tetején megjelenő gombok. Kattintással be- és kikapcsolhatók, "
             L"húzással átrendezhetők; a kék gombok látszanak.");
         top += ROW;
@@ -242,12 +225,12 @@ namespace {
         static constexpr wchar_t pinListHelp[] =
             L"Mikor látszanak a feladatok a kitűzött (PIN) ablakban. Egérmozgatásra: az ablak fölé "
             L"húzott egérrel megjelennek, és az egér elvitele után 2 másodperccel eltűnnek.";
-        AddTooltip(state->tooltip, hWnd, pinListLabel, pinListHelp);
-        AddTooltip(state->tooltip, hWnd, state->pinListModeCombo, pinListHelp);
+        HoverTip::SetControl(pinListLabel, pinListHelp);
+        HoverTip::SetControl(state->pinListModeCombo, pinListHelp);
         static constexpr wchar_t pinListCountHelp[] =
             L"A PIN lista első ennyi feladata látszik, a sorrend a PIN ablakéval egyezik. 0 = mind.";
-        AddTooltip(state->tooltip, hWnd, state->pinListCountEdit, pinListCountHelp);
-        AddTooltip(state->tooltip, hWnd, pinListCountLabel, pinListCountHelp);
+        HoverTip::SetControl(state->pinListCountEdit, pinListCountHelp);
+        HoverTip::SetControl(pinListCountLabel, pinListCountHelp);
         top += ROW;
 
         CreateRow(hWnd, L"Munkaidő mérése", top, ROW, false);
@@ -255,7 +238,7 @@ namespace {
             WS_TABSTOP | BS_AUTOCHECKBOX, 184, controlY(ROW), 190, 28, IDC_SETTINGS_WORK_TRACKING, g_hFontNormal);
         SendMessageW(state->workTrackingCheckbox, BM_SETCHECK,
             g_store.work_tracking_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-        AddTooltip(state->tooltip, hWnd, state->workTrackingCheckbox,
+        HoverTip::SetControl(state->workTrackingCheckbox,
             L"Kikapcsolva nem méri a munkaidőt, és nem látszik a munkaidő-sáv (a kitűzött nézetben sem). "
             L"A korábbi idők megmaradnak. Az Idők nézetben is átállítható.");
         top += ROW;
@@ -268,8 +251,8 @@ namespace {
             IDC_SETTINGS_TIMER_AUTO_START, g_hFontNormal);
         SendMessageW(state->timerAutoStartCheckbox, BM_SETCHECK,
             state->timerAutoStart ? BST_CHECKED : BST_UNCHECKED, 0);
-        AddTooltip(state->tooltip, hWnd, timerAutoStartLabel, timerAutoStartHelp);
-        AddTooltip(state->tooltip, hWnd, state->timerAutoStartCheckbox, timerAutoStartHelp);
+        HoverTip::SetControl(timerAutoStartLabel, timerAutoStartHelp);
+        HoverTip::SetControl(state->timerAutoStartCheckbox, timerAutoStartHelp);
         top += TALL_ROW;
 
         CreateRow(hWnd, L"Frissítések keresése", top, ROW, false);
@@ -277,7 +260,7 @@ namespace {
             WS_TABSTOP | BS_AUTOCHECKBOX, 184, controlY(ROW), 190, 28, IDC_SETTINGS_UPDATE_CHECK, g_hFontNormal);
         SendMessageW(state->updateCheckCheckbox, BM_SETCHECK,
             g_store.update_check_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-        AddTooltip(state->tooltip, hWnd, state->updateCheckCheckbox,
+        HoverTip::SetControl(state->updateCheckCheckbox,
             L"Legfeljebb 12 óránként, a program megnyitásakor megnézi a GitHubon, van-e újabb kiadás. "
             L"Ha van, a programablakban jelzi, és onnan letölthető.");
         top += ROW;
@@ -292,8 +275,8 @@ namespace {
             IDC_SETTINGS_EXCLUDED_KEYWORDS, g_hFontNormal, WS_EX_CLIENTEDGE);
         SendMessageW(state->excludedKeywordsEdit, EM_SETCUEBANNER, TRUE,
             (LPARAM)L"pl. YouTube, Discord, Facebook");
-        AddTooltip(state->tooltip, hWnd, excludedLabel, excludedHelp);
-        AddTooltip(state->tooltip, hWnd, state->excludedKeywordsEdit, excludedHelp);
+        HoverTip::SetControl(excludedLabel, excludedHelp);
+        HoverTip::SetControl(state->excludedKeywordsEdit, excludedHelp);
         top += ROW;
 
         const int y = top + 16;
@@ -302,16 +285,22 @@ namespace {
         const std::wstring versionLink = std::wstring(L"<a>") + APP_VERSION + L"</a>";
         state->versionLink = CreateChild(hWnd, WC_LINK, versionLink.c_str(), WS_TABSTOP,
             18, y + 6, 60, 24, IDC_SETTINGS_VERSION, g_hFontSmall);
-        AddTooltip(state->tooltip, hWnd, state->versionLink,
+        HoverTip::SetControl(state->versionLink,
             L"Megnyitja a GitHub kiadásait. Ha a frissítések keresése engedélyezett, most ellenőrzi az új verziót is.");
         // Floats beside the version, a bit taller than the bottom row.
         state->lauraButton = CreateChild(hWnd, L"BUTTON", L"Laura", WS_TABSTOP | BS_OWNERDRAW,
             84, y - 10, LAURA_BUTTON_SIZE, LAURA_BUTTON_SIZE, IDC_SETTINGS_LAURA, nullptr);
         if (!LauraLink::IsDetected()) ShowWindow(state->lauraButton, SW_HIDE);
-        AddTooltip(state->tooltip, hWnd, state->lauraButton, LPSTR_TEXTCALLBACKW); // Depends on the state.
+        HoverTip::SetControl(state->lauraButton, [](HWND) -> std::wstring {
+            return LauraLink::IsConnected()
+                ? L"Laura kapcsolódott: a parancsaidat végrehajtja, és csipogás helyett ő mondja be az időzítőt. "
+                  L"Kattintásra bontja a kapcsolatot."
+                : L"A Laura kapcsolat bontva: csipogás szól, és Laura parancsai nem jutnak el ide. "
+                  L"Kattintásra újra kapcsolódik.";
+        });
         state->okButton = CreateChild(hWnd, L"BUTTON", state->resetDirty ? L"Mentés" : L"OK",
             WS_TABSTOP | BS_OWNERDRAW, right - 90, y, 90, 30, IDC_SETTINGS_OK, g_hFontNormal);
-        AddTooltip(state->tooltip, hWnd, state->okButton,
+        HoverTip::SetControl(state->okButton,
             L"A beállítások azonnal mentődnek. Csak a munkaidő kezdetének módosítását kell a Mentés gombbal jóváhagyni.");
 
         RECT desired = { 0, 0, SETTINGS_DIALOG_WIDTH, y + 30 + 14 };
@@ -330,8 +319,6 @@ namespace {
 
     void RebuildControls(HWND hWnd, DialogState* state) {
         SendMessageW(hWnd, WM_SETREDRAW, FALSE, 0);
-        if (state->tooltip && IsWindow(state->tooltip)) DestroyWindow(state->tooltip);
-        state->tooltip = nullptr;
         EnumChildWindows(hWnd, DestroyChild, 0);
         BuildControls(hWnd, state);
         SendMessageW(hWnd, WM_SETREDRAW, TRUE, 0);
@@ -579,15 +566,6 @@ namespace {
                     nullptr, nullptr, SW_SHOWNORMAL);
                 return 0;
             }
-            if (header && header->code == TTN_GETDISPINFOW &&
-                header->idFrom == reinterpret_cast<UINT_PTR>(state->lauraButton)) {
-                reinterpret_cast<NMTTDISPINFOW*>(lParam)->lpszText = const_cast<LPWSTR>(LauraLink::IsConnected()
-                    ? L"Laura kapcsolódott: a parancsaidat végrehajtja, és csipogás helyett ő mondja be az időzítőt. "
-                      L"Kattintásra bontja a kapcsolatot."
-                    : L"A Laura kapcsolat bontva: csipogás szól, és Laura parancsai nem jutnak el ide. "
-                      L"Kattintásra újra kapcsolódik.");
-                return 0;
-            }
             if (header && header->hwndFrom == state->resetTime && header->code == DTN_DATETIMECHANGE) {
                 UpdateResetDirty(state);
                 return 0;
@@ -619,10 +597,7 @@ namespace {
             DestroyWindow(hWnd);
             return 0;
         case WM_DESTROY:
-            if (state->tooltip && IsWindow(state->tooltip)) {
-                DestroyWindow(state->tooltip);
-                state->tooltip = nullptr;
-            }
+            HoverTip::Hide();
             return 0;
         }
         return DefWindowProcW(hWnd, message, wParam, lParam);
@@ -682,6 +657,7 @@ void ShowSettingsDialog(HWND owner) {
             if (result == 0) PostQuitMessage(static_cast<int>(message.wParam));
             break;
         }
+        HoverTip::Filter(message);
         if (!IsDialogMessageW(dialog, &message)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);

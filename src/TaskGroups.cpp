@@ -84,13 +84,28 @@ void TaskStore::NormalizeGroups(std::vector<int>& order) const {
 }
 
 void TaskStore::PlaceTask(std::vector<int>& order, int id, int beforeId, const std::string& groupUid) {
-    Task* task = FindTask(id);
-    auto it = std::find(order.begin(), order.end(), id);
-    if (!task || it == order.end()) return;
-    if (beforeId == id) beforeId = (it + 1 == order.end()) ? 0 : *(it + 1);
-    order.erase(it);
-    order.insert(beforeId ? std::find(order.begin(), order.end(), beforeId) : order.end(), id);
-    SetTaskGroup(*task, groupUid);
+    PlaceTasks(order, { id }, beforeId, groupUid);
+}
+
+void TaskStore::PlaceTasks(std::vector<int>& order, const std::vector<int>& ids, int beforeId,
+    const std::string& groupUid) {
+    const auto contains = [](const std::vector<int>& list, int id) {
+        return std::find(list.begin(), list.end(), id) != list.end();
+    };
+    std::vector<int> moved;
+    for (int id : ids) {
+        if (FindTask(id) && contains(order, id)) moved.push_back(id);
+    }
+    if (moved.empty()) return;
+
+    auto before = beforeId ? std::find(order.begin(), order.end(), beforeId) : order.end();
+    while (before != order.end() && contains(moved, *before)) ++before; // The next one that stays.
+    beforeId = before == order.end() ? 0 : *before;
+    order.erase(std::remove_if(order.begin(), order.end(),
+        [&](int id) { return contains(moved, id); }), order.end());
+    order.insert(beforeId ? std::find(order.begin(), order.end(), beforeId) : order.end(),
+        moved.begin(), moved.end());
+    for (int id : moved) SetTaskGroup(*FindTask(id), groupUid);
     NormalizeGroups(order);
 }
 
@@ -128,6 +143,31 @@ std::string TaskStore::GroupWith(std::vector<int>& order, int id, int targetId) 
     return created;
 }
 
+std::string TaskStore::CreateGroup(std::vector<int>& order, const std::vector<int>& ids) {
+    std::string created;
+    for (int id : ids) {
+        Task* task = FindTask(id);
+        if (!task) continue;
+        if (created.empty()) {
+            created = SyncFiles::NewUid();
+            task_groups.push_back({ created, kDefaultGroupName });
+        }
+        SetTaskGroup(*task, created);
+    }
+    NormalizeGroups(order);
+    return created;
+}
+
+void TaskStore::RestoreGroups(std::vector<int>& order, GroupSnapshot snapshot) {
+    order = std::move(snapshot.order);
+    task_groups = std::move(snapshot.groups);
+    group_members = std::move(snapshot.members);
+    for (Task& task : tasks) {
+        const auto member = group_members.find(task.uid);
+        task.group_uid = member == group_members.end() ? "" : member->second;
+    }
+}
+
 void TaskStore::RemoveFromGroup(std::vector<int>& order, int id) {
     const Task* task = GroupedTask(id);
     if (!task || task->group_uid.empty()) return;
@@ -145,6 +185,14 @@ void TaskStore::RenameGroup(const std::string& uid, const std::wstring& name) {
     if (it == task_groups.end() || it->name == name) return;
     it->name = name;
     SaveLocal();
+}
+
+void TaskStore::SetGroupCollapsed(const std::string& uid, bool collapsed) {
+    for (TaskGroup& group : task_groups) {
+        if (group.uid != uid || group.collapsed == collapsed) continue;
+        group.collapsed = collapsed;
+        SaveLocal();
+    }
 }
 
 bool TaskStore::DropCompletedFromGroups() {

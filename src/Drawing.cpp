@@ -8,6 +8,12 @@
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+COLORREF MixColors(COLORREF base, COLORREF over, int percent) {
+    const auto mix = [percent](int a, int b) { return a + (b - a) * percent / 100; };
+    return RGB(mix(GetRValue(base), GetRValue(over)), mix(GetGValue(base), GetGValue(over)),
+        mix(GetBValue(base), GetBValue(over)));
+}
+
 void ApplyDarkModeTitleBar(HWND hWnd, bool dark) {
     BOOL useDark = dark ? TRUE : FALSE;
     DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDark, sizeof(useDark));
@@ -243,6 +249,20 @@ HICON GenerateAppIcon() {
     DeleteObject(hBmpColor);
     DeleteObject(hBmpMask);
     return hIcon;
+}
+
+void DrawChevronIcon(HDC hdc, const RECT& rc, COLORREF color, bool pointsRight) {
+    static const auto draw = [](HDC big, bool turned) {
+        POINT points[3] = { { 22, 32 }, { 40, 50 }, { 58, 32 } };
+        if (turned) for (POINT& point : points) std::swap(point.x, point.y);
+        HPEN pen = CreateRoundPen(8);
+        HGDIOBJ oldPen = SelectObject(big, pen);
+        Polyline(big, points, 3);
+        SelectObject(big, oldPen);
+        DeleteObject(pen);
+    };
+    if (pointsRight) DrawSmoothIcon(hdc, rc, color, [](HDC big) { draw(big, true); });
+    else DrawSmoothIcon(hdc, rc, color, [](HDC big) { draw(big, false); });
 }
 
 void DrawMoreIcon(HDC hdc, const RECT& rc, COLORREF color) {

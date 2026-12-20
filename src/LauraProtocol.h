@@ -99,7 +99,7 @@ struct Status {
     bool workPhase = true;
     int secondsLeft = 0;
     int round = 0;
-    int rounds = 0;
+    int rounds = 0; // 0: no limit; the rounds are left out then.
     double workMinutes = 0;
     double restMinutes = 0;
     bool visionRule = false;        // 20-20-20 on.

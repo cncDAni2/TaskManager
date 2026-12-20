@@ -1,5 +1,7 @@
 #include "InlineEdit.h"
+#include "Selection.h"
 #include "AppState.h"
+#include "GroupView.h"
 #include "Layout.h"
 #include "MainWindow.h"
 #include <commctrl.h>
@@ -9,9 +11,10 @@
 namespace {
 constexpr int kGroupEditId = -2; // In g_editingTaskId: not -1, so sync checks wait for this edit too.
 std::string g_editingGroupUid;
+std::optional<GroupSnapshot> g_groupUndo; // Set while naming a group that was just created.
 
 RECT GroupEditRect(const DisplayItem& header) {
-    return { header.rect.left + 5, header.rect.top + 1 - g_scrollY,
+    return { header.rect.left + GroupView::NAME_LEFT - 2, header.rect.top + 1 - g_scrollY,
         header.rect.right - 5, header.rect.bottom - 1 - g_scrollY };
 }
 
@@ -38,6 +41,7 @@ void DeletePreviousWord(HWND hEdit) {
 
 LRESULT CALLBACK EditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR /*uIdSubclass*/, DWORD_PTR /*dwRefData*/) {
     if (uMsg == WM_SETFOCUS && g_selectedIndex != -1) {
+        Selection::Clear();
         g_selectedIndex = -1;
         InvalidateRect(g_hWnd, nullptr, FALSE);
     }
@@ -112,6 +116,7 @@ void StartInlineEdit(int itemIndex) {
 
     int targetTaskId = targetItem.task.id;
     CommitInlineEdit();
+    Selection::Clear();
 
     int resolvedIndex = -1;
     for (size_t i = 0; i < g_displayItems.size(); ++i) {
@@ -149,8 +154,9 @@ void StartInlineEdit(int itemIndex) {
     SetFocus(g_hInlineEdit);
 }
 
-void StartGroupRename(const std::string& groupUid) {
+void StartGroupRename(const std::string& groupUid, std::optional<GroupSnapshot> undo) {
     CommitInlineEdit();
+    Selection::Clear();
     int index = -1;
     for (size_t i = 0; i < g_displayItems.size(); ++i) {
         if (g_displayItems[i].groupUid == groupUid) {
@@ -164,6 +170,7 @@ void StartGroupRename(const std::string& groupUid) {
     const DisplayItem& header = g_displayItems[index];
     g_editingTaskId = kGroupEditId;
     g_editingGroupUid = groupUid;
+    g_groupUndo = std::move(undo);
     g_selectedIndex = index; // UpdateInlineEditPos follows this row.
 
     const RECT r = GroupEditRect(header);
@@ -187,6 +194,7 @@ void CommitInlineEdit() {
     int taskId = g_editingTaskId;
     g_editingTaskId = -1;
     g_lastCommittedTaskId = taskId;
+    g_groupUndo.reset();
     g_lastCommitTick = GetTickCount64();
 
     int len = GetWindowTextLengthW(hEdit);
@@ -217,6 +225,13 @@ void CancelInlineEdit() {
     g_editingTaskId = -1;
     g_lastCommittedTaskId = -1;
     DestroyWindow(hEdit);
+    if (g_groupUndo) {
+        g_store.RestoreGroups(g_sessionActiveTaskIds, std::move(*g_groupUndo));
+        g_groupUndo.reset();
+        g_store.active_order = g_sessionActiveTaskIds;
+        g_store.SaveLocal();
+        RecalculateLayout();
+    }
     SetFocus(g_hWnd);
     InvalidateRect(g_hWnd, nullptr, TRUE);
 }

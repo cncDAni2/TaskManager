@@ -2,6 +2,7 @@
 #include "AppState.h"
 #include "InlineEdit.h"
 #include "Layout.h"
+#include "RowFlash.h"
 #include "WorkTracking.h"
 #include <algorithm>
 #include <windowsx.h>
@@ -54,7 +55,9 @@ void ClearDeleted() {
 
 void Undo() {
     CommitInlineEdit(); // The list is rebuilt below.
+    std::vector<int> restored;
     for (auto it = g_deletedTasks.rbegin(); it != g_deletedTasks.rend(); ++it) {
+        for (const Task& task : it->tasks) restored.push_back(task.id);
         g_store.RestoreTasks(std::move(it->tasks), it->activeOrder, it->groups);
         for (const auto& slot : it->sessionOrder) {
             const int index = (std::min)(slot.first, static_cast<int>(g_sessionActiveTaskIds.size()));
@@ -65,6 +68,7 @@ void Undo() {
     ClearDeleted();
     if (IsWindowVisible(g_hWnd)) {
         RecalculateLayout();
+        RowFlash::Start(std::move(restored));
         InvalidateRect(g_hWnd, nullptr, FALSE);
     }
 }

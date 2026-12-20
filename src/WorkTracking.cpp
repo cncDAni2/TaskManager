@@ -3,11 +3,10 @@
 #include "IntervalTimer.h"
 #include "Layout.h"
 #include "UIEventHandler.h"
-#include <commctrl.h>
+#include "HoverTip.h"
 
 namespace {
 HWND g_hTrackingBtn = nullptr;
-HWND g_hTrackingTooltip = nullptr;
 
 const wchar_t* ButtonLabel() {
     return g_store.work_tracking_enabled ? L"Időmérés kikapcsolása" : L"Időmérés bekapcsolása";
@@ -22,14 +21,7 @@ const wchar_t* ButtonTooltip() {
 void RefreshButton() {
     if (!g_hTrackingBtn) return;
     SetWindowTextW(g_hTrackingBtn, ButtonLabel());
-    if (g_hTrackingTooltip) {
-        TOOLINFOW tool{};
-        tool.cbSize = sizeof(tool);
-        tool.hwnd = GetParent(g_hTrackingBtn);
-        tool.uId = reinterpret_cast<UINT_PTR>(g_hTrackingBtn);
-        tool.lpszText = const_cast<LPWSTR>(ButtonTooltip());
-        SendMessageW(g_hTrackingTooltip, TTM_UPDATETIPTEXTW, 0, (LPARAM)&tool);
-    }
+    HoverTip::SetControl(g_hTrackingBtn, ButtonTooltip());
     InvalidateRect(g_hTrackingBtn, nullptr, TRUE);
 }
 }
@@ -70,20 +62,7 @@ void WorkTracking::CreateButton(HWND parent, HINSTANCE instance) {
     g_hTrackingBtn = CreateWindowW(L"BUTTON", ButtonLabel(), WS_CHILD | BS_OWNERDRAW | WS_TABSTOP,
         0, 0, 160, 26, parent, (HMENU)IDC_WORK_TRACKING_BTN, instance, nullptr);
     SendMessageW(g_hTrackingBtn, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
-
-    g_hTrackingTooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
-        WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-        parent, nullptr, instance, nullptr);
-    if (g_hTrackingTooltip) {
-        SendMessageW(g_hTrackingTooltip, TTM_SETMAXTIPWIDTH, 0, 320);
-        TOOLINFOW tool{};
-        tool.cbSize = sizeof(tool);
-        tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-        tool.hwnd = parent;
-        tool.uId = reinterpret_cast<UINT_PTR>(g_hTrackingBtn);
-        tool.lpszText = const_cast<LPWSTR>(ButtonTooltip());
-        SendMessageW(g_hTrackingTooltip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
-    }
+    HoverTip::SetControl(g_hTrackingBtn, ButtonTooltip());
 }
 
 void WorkTracking::LayoutFooter(bool historyVisible) {
@@ -94,7 +73,7 @@ void WorkTracking::LayoutFooter(bool historyVisible) {
 
     RECT client{};
     UiScale::ClientRect(g_hWnd, &client);
-    constexpr int measureWidth = 132;
+    constexpr int measureWidth = 150;
     constexpr int trackingWidth = 160;
     constexpr int gap = 8;
     constexpr int height = 26;

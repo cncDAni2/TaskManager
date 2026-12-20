@@ -10,7 +10,7 @@ Ultra-lightweight native Windows C++ task and work time tracking application des
 
 - **Build**: `cmd.exe /c "cd /d C:\work\TaskManager && .\build.bat"` (MSVC x64; flags are in [build.bat](build.bat)). Measured: `/O1` uses no less memory than the current `/O2`, it only makes the EXE smaller. Intermediates go to `dist\` (ignored by Git). Output: `TaskManager.exe`, kept beside `tasks-local.json`, which the app locates relative to its executable.
 - **Process lifecycle**: Before building or testing, stop any running instance (`Stop-Process -Name TaskManager -Force -ErrorAction SilentlyContinue`). After a successful build, reopen it with `Start-Process .\TaskManager.exe` from the repository root; `build.bat` does not launch it.
-- **Logic tests**: `cmd.exe /c ".\tests\run_tests.bat"` builds and runs [tests/test_core.cpp](tests/test_core.cpp) in `dist\test` with its own files, never real data. Run it after changing `TaskStore`, `SyncFiles`, `JsonLite`, date logic, `WorkTick`, `IntervalTimer`, `PinTimerButtons` or `LauraProtocol`, and add a case for what you changed. Tests cover whole flows, not single helper functions; timed flows run on the hand-driven clock of `Clock.h`. In this environment bat files need the `.\` prefix.
+- **Logic tests**: `cmd.exe /c ".\tests\run_tests.bat"` builds and runs [tests/test_core.cpp](tests/test_core.cpp) in `dist\test` with its own files, never real data. Run it after changing `TaskStore`, `SyncFiles`, `JsonLite`, date logic, `WorkTick`, `IntervalTimer`, `PinTimerButtons`, `Selection` or `LauraProtocol`, and add a case for what you changed. Tests cover whole flows, not single helper functions; timed flows run on the hand-driven clock of `Clock.h`. In this environment bat files need the `.\` prefix.
 - **UI code has no automated tests**: use the full build for compile/resource validation and manually exercise affected behavior; a successful build does not verify appearance. Process status and working set: `Get-Process -Name TaskManager`.
 - **Versioning**: The values are in [src/Version.h](src/Version.h); the Settings dialog and [TaskManager.rc](TaskManager.rc) derive from them, so never duplicate version literals. Preserve that file's final newline (`rc.exe` reports `RC1004` otherwise).
   - Bump automatically for requests that change application code; not for questions or documentation-only changes. Check the version against `HEAD` first: do not bump again if an increase is already uncommitted. A release happens when changes are committed.
@@ -36,7 +36,7 @@ Everything is in `src/`, as `.h` / `.cpp` pairs unless noted. Keep new modules u
 - `resource.h`, `TaskManager.rc`, `app.manifest` (repository root): resources, Common Controls 6.0 manifest.
 
 **Task list UI**
-- `InlineEdit`: inline editing and group rename. `Marker`: task marker. `TaskSearch`: search in the completed view. `Cleanup`: cleanup bar.
+- `Selection`: multi-selection of the task list, without UI (tested). `InlineEdit`: inline editing and group rename. `Marker`: task marker. `TaskSearch`: search in the completed view. `Cleanup`: cleanup bar.
 - `GroupView`: group frames. `GroupDrag`: drop target of every list drag.
 - `RecurringView`: "Ütemezett feladatok" page. `ThemedDatePicker`: themed date control. `SyncPicker`: new-task target selection (cloud button, checklist menu, badges, tooltip).
 
@@ -45,7 +45,7 @@ Everything is in `src/`, as `.h` / `.cpp` pairs unless noted. Keep new modules u
 
 **Other windows and feedback**
 - `SettingsDialog`, `SettingsSyncRows` (sync file table), `HotkeyDialog`, `Hotkeys` (global hotkeys), `PinButtons` (PIN top strip), `PinButtonsEditor`, `PinList` (PIN task list display), `PinTimerButtons.h` (header only: icon and press of the PIN timer pause/next buttons, without UI).
-- `PopupNotice`, `StateToast`, `UndoToast`, `BarTooltips` (dynamic tooltip regions), `AudioCue`.
+- `PopupNotice`, `StateToast`, `UndoToast`, `RowFlash` (brief highlight of restored rows), `HoverTip` (the app's own tooltip, follows the cursor), `ButtonHover` (header buttons under the mouse), `MenuIcons` (icons of the task context menu), `AudioCue`.
 - `UpdateCheck`, `UpdateOverlay`, `SelfUpdate`, `Version.h`.
 
 **Laura voice assistant (C:\Work\Laura)**

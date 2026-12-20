@@ -14,15 +14,6 @@ HWND g_close = nullptr;
 bool g_active = false;
 std::wstring g_query;
 
-void AddTooltip(HWND tooltip, HWND parent, HWND control, const wchar_t* text) {
-    TOOLINFOW tool{};
-    tool.cbSize = sizeof(tool);
-    tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-    tool.hwnd = parent;
-    tool.uId = reinterpret_cast<UINT_PTR>(control);
-    tool.lpszText = const_cast<LPWSTR>(text);
-    SendMessageW(tooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
-}
 
 void RefreshList() {
     g_scrollY = 0;
@@ -72,13 +63,6 @@ void TaskSearch::CreateControls(HWND parent, HINSTANCE instance) {
     SendMessageW(g_field, EM_SETCUEBANNER, TRUE, (LPARAM)L"Keresés...");
     SetWindowSubclass(g_field, FieldProc, 0, 0);
 
-    HWND tooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
-        WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-        parent, nullptr, instance, nullptr);
-    if (tooltip) {
-        AddTooltip(tooltip, parent, g_button, L"Keresés");
-        AddTooltip(tooltip, parent, g_close, L"Keresés bezárása (Esc)");
-    }
 }
 
 bool TaskSearch::IsActive() {

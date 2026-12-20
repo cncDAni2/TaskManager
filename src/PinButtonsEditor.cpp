@@ -1,10 +1,11 @@
 #include "PinButtonsEditor.h"
 #include "PinButtons.h"
-#include <commctrl.h>
+#include "HoverTip.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace PinButtonsEditor {
 namespace {
@@ -21,8 +22,6 @@ constexpr COLORREF OFF_ICON = RGB(150, 150, 150);
 struct State {
     COLORREF background = RGB(245, 245, 245);
     PinButtons::Config config = PinButtons::Current();
-    HWND tooltip = nullptr;
-    std::wstring tooltipText;
     int focusIndex = 0;
     int pressIndex = -1; // Slot under the pressed mouse button; follows it while dragging.
     int pressX = 0;
@@ -61,9 +60,12 @@ void Paint(HWND hWnd, State* state) {
     FillRect(mem, &client, background);
     DeleteObject(background);
 
+    std::vector<HoverTip::Region> tips;
     for (int i = 0; i < COUNT; ++i) {
         const PinButtons::Slot& slot = state->config[i];
         const RECT rect = SlotRect(i);
+        tips.push_back({ rect, std::wstring(PinButtons::Name(slot.id)) + (slot.enabled ? L": látszik" : L": rejtve") +
+            L"\nKattintás: megjelenítés / elrejtés. Húzással a sorrend módosítható." });
         const bool lifted = state->dragging && i == state->pressIndex;
         HBRUSH brush = CreateSolidBrush(slot.enabled ? ON_BG : OFF_BG);
         HPEN pen = CreatePen(PS_SOLID, lifted ? 2 : 1,
@@ -88,24 +90,7 @@ void Paint(HWND hWnd, State* state) {
     DeleteObject(bitmap);
     DeleteDC(mem);
     EndPaint(hWnd, &ps);
-}
-
-void CreateTooltip(HWND hWnd, State* state) {
-    state->tooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
-        WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-        hWnd, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!state->tooltip) return;
-    SendMessageW(state->tooltip, TTM_SETMAXTIPWIDTH, 0, 320);
-    for (int i = 0; i < COUNT; ++i) {
-        TOOLINFOW tool{};
-        tool.cbSize = sizeof(tool);
-        tool.uFlags = TTF_SUBCLASS;
-        tool.hwnd = hWnd;
-        tool.uId = static_cast<UINT_PTR>(i + 1);
-        tool.rect = SlotRect(i);
-        tool.lpszText = LPSTR_TEXTCALLBACKW;
-        SendMessageW(state->tooltip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
-    }
+    HoverTip::Update(hWnd, tips);
 }
 
 void Toggle(HWND hWnd, State* state, int index) {
@@ -131,9 +116,6 @@ LRESULT CALLBACK EditorProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
     if (!state) return DefWindowProcW(hWnd, message, wParam, lParam);
 
     switch (message) {
-    case WM_CREATE:
-        CreateTooltip(hWnd, state);
-        return 0;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
@@ -169,7 +151,6 @@ LRESULT CALLBACK EditorProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
         const int x = GET_X_LPARAM(lParam);
         if (!state->dragging && std::abs(x - state->pressX) > 4) {
             state->dragging = true;
-            if (state->tooltip) SendMessageW(state->tooltip, TTM_POP, 0, 0);
             SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
             InvalidateRect(hWnd, nullptr, FALSE);
         }
@@ -212,19 +193,6 @@ LRESULT CALLBACK EditorProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         if (wParam == VK_SPACE) {
             Toggle(hWnd, state, state->focusIndex);
-            return 0;
-        }
-        break;
-    }
-    case WM_NOTIFY: {
-        auto* header = reinterpret_cast<NMHDR*>(lParam);
-        if (header && header->hwndFrom == state->tooltip && header->code == TTN_GETDISPINFOW &&
-            header->idFrom >= 1 && header->idFrom <= COUNT) {
-            const PinButtons::Slot& slot = state->config[header->idFrom - 1];
-            state->tooltipText = std::wstring(PinButtons::Name(slot.id)) +
-                (slot.enabled ? L": látszik" : L": rejtve") +
-                L"\nKattintás: megjelenítés / elrejtés. Húzással a sorrend módosítható.";
-            reinterpret_cast<NMTTDISPINFOW*>(lParam)->lpszText = state->tooltipText.data();
             return 0;
         }
         break;

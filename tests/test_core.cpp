@@ -8,6 +8,7 @@
 #include "JsonLite.h"
 #include "LauraProtocol.h"
 #include "PinTimerButtons.h"
+#include "Selection.h"
 #include "Task.h"
 #include "Version.h"
 #include "WorkTick.h"
@@ -473,6 +474,58 @@ void TestGroupOrder() {
     CHECK(store.group_members.empty());
 }
 
+void TestPlaceSeveral() {
+    CleanFiles();
+    TaskStore store;
+    const std::vector<int> t = FiveTasks(store);
+    std::vector<int> order = t;
+
+    // Scattered tasks land next to each other; a slot in front of one of them is the next free one.
+    store.PlaceTasks(order, { t[0], t[2] }, t[4], "");
+    CHECK((order == std::vector<int>{ t[1], t[3], t[0], t[2], t[4] }));
+    store.PlaceTasks(order, { t[3], t[0] }, t[3], "");
+    CHECK((order == std::vector<int>{ t[1], t[3], t[0], t[2], t[4] }));
+    store.PlaceTasks(order, { t[1], t[4] }, t[4], "");
+    CHECK((order == std::vector<int>{ t[3], t[0], t[2], t[1], t[4] }));
+
+    // Into a group, then all of its members out: the group ends.
+    const std::string group = store.CreateGroup(order, { t[2] });
+    store.PlaceTasks(order, { t[3], t[4] }, t[2], group);
+    CHECK((order == std::vector<int>{ t[0], t[3], t[4], t[2], t[1] }));
+    CHECK(TaskWithId(store, t[3])->group_uid == group && TaskWithId(store, t[4])->group_uid == group);
+    store.PlaceTasks(order, { t[3], t[4], t[2] }, 0, "");
+    CHECK((order == std::vector<int>{ t[0], t[1], t[3], t[4], t[2] }) && store.task_groups.empty());
+}
+
+void TestCreateGroup() {
+    CleanFiles();
+    TaskStore store;
+    const std::vector<int> t = FiveTasks(store);
+    std::vector<int> order = t;
+
+    // One task is enough, and it stays in its place.
+    const std::string single = store.CreateGroup(order, { t[4] });
+    CHECK(order == t && store.FindGroup(single) && store.FindGroup(single)->name == L"Csoport");
+    CHECK(TaskWithId(store, t[4])->group_uid == single);
+
+    // Several go to the place of the first one.
+    const std::string several = store.CreateGroup(order, { t[0], t[2], t[3] });
+    CHECK((order == std::vector<int>{ t[0], t[2], t[3], t[1], t[4] }));
+    CHECK(several != single && TaskWithId(store, t[3])->group_uid == several);
+    CHECK(TaskWithId(store, t[1])->group_uid.empty() && store.task_groups.size() == 2);
+
+    CHECK(store.CreateGroup(order, {}).empty() && store.task_groups.size() == 2);
+
+    // Taking a grouping back: also the group that ended because its task was dragged away.
+    store.RenameGroup(single, L"Név");
+    const std::vector<int> orderBefore = order;
+    const GroupSnapshot before = store.SnapshotGroups(order);
+    CHECK(!store.GroupWith(order, t[4], t[1]).empty() && !store.FindGroup(single));
+    store.RestoreGroups(order, before);
+    CHECK(order == orderBefore && store.task_groups.size() == 2 && store.FindGroup(single)->name == L"Név");
+    CHECK(TaskWithId(store, t[4])->group_uid == single && TaskWithId(store, t[1])->group_uid.empty());
+}
+
 void TestGroupMoveAndNormalize() {
     CleanFiles();
     TaskStore store;
@@ -526,6 +579,135 @@ void TestPinDrop() {
     CHECK(!whole && before == t[0]);
 }
 
+// Shift / Ctrl selection on rows 1 2 [3 4 5] 6 7; row 2 is the header of the group.
+void TestMultiSelection() {
+    Selection::Rows rows;
+    const auto add = [&rows](int id, const char* group) {
+        DisplayItem row;
+        row.isHeader = id == 0;
+        (id == 0 ? row.groupUid : row.task.group_uid) = group;
+        row.task.id = id;
+        rows.push_back(row);
+    };
+    add(1, ""); add(2, ""); add(0, "g"); add(3, "g"); add(4, "g"); add(5, "g"); add(6, ""); add(7, "");
+    using Ids = std::vector<int>;
+    int focus = 0;
+
+    // A range from outside passes over the group, and can be taken back through the anchor.
+    Selection::ExtendTo(rows, 6, focus);
+    CHECK(focus == 6 && (Selection::TargetsOf(rows, 6) == Ids{ 1, 2, 6 }));
+    CHECK((Selection::TargetsOf(rows, 3) == Ids{ 3 })); // An action elsewhere stays on that row.
+    CHECK(Selection::Step(rows, 6, -1) == 1 && Selection::Step(rows, 7, 1) == -1);
+    Selection::ExtendTo(rows, Selection::Step(rows, 6, -1), focus);
+    CHECK((Selection::TargetsOf(rows, 0) == Ids{ 1, 2 }));
+    Selection::ExtendTo(rows, 0, focus);
+    CHECK(Selection::Count() == 0 && focus == 0);
+
+    // Inside the group the steps end with it, and so does a range that points further.
+    focus = 4;
+    Selection::ExtendTo(rows, 3, focus);
+    CHECK((Selection::TargetsOf(rows, 3) == Ids{ 3, 4 }) && Selection::Step(rows, 3, -1) == -1);
+    Selection::ExtendTo(rows, 7, focus);
+    CHECK((Selection::TargetsOf(rows, 4) == Ids{ 4, 5 }) && focus == 5);
+    Selection::ExtendTo(rows, 0, focus);
+    CHECK((Selection::TargetsOf(rows, 4) == Ids{ 3, 4 }) && focus == 3);
+    Selection::ExtendTo(rows, 2, focus); // The header of the group.
+    CHECK((Selection::TargetsOf(rows, 4) == Ids{ 3, 4 }) && focus == 3);
+
+    // From outside into the group: up to the last row before it.
+    Selection::FocusRow(rows, 0, focus);
+    Selection::ExtendTo(rows, 4, focus);
+    CHECK((Selection::TargetsOf(rows, 0) == Ids{ 1, 2 }) && focus == 1);
+    Selection::FocusRow(rows, 7, focus);
+    CHECK(Selection::Count() == 0 && focus == 7);
+
+    // Nothing to select in that direction: the selection stays.
+    Selection::Toggle(rows, 0, focus);
+    Selection::Toggle(rows, 1, focus);
+    Selection::ExtendTo(rows, 4, focus);
+    CHECK((Selection::TargetsOf(rows, 0) == Ids{ 1, 2, 7 }) && focus == 1);
+    Selection::FocusRow(rows, 3, focus);
+    Selection::FocusRow(rows, 7, focus);
+
+    // Ctrl: in list order whatever the click order; removing down to one leaves a plain selection.
+    Selection::Toggle(rows, 0, focus);
+    Selection::Toggle(rows, 6, focus);
+    CHECK((Selection::TargetsOf(rows, 0) == Ids{ 1, 6, 7 }) && focus == 6);
+    Selection::Toggle(rows, 6, focus);
+    CHECK(Selection::Count() == 2 && Selection::Contains(rows[focus].task.id));
+    Selection::Toggle(rows, 0, focus);
+    CHECK(Selection::Count() == 0 && focus == 7);
+    Selection::Toggle(rows, 7, focus);
+    CHECK(focus == -1);
+    Selection::Toggle(rows, 3, focus);
+    Selection::Toggle(rows, 5, focus);
+    Selection::Toggle(rows, 1, focus); // Another scope: nothing happens.
+    CHECK((Selection::TargetsOf(rows, 3) == Ids{ 3, 5 }) && focus == 5);
+    Selection::Toggle(rows, 5, focus);
+    Selection::Toggle(rows, 1, focus);
+    CHECK(Selection::Count() == 0 && focus == 3);
+    focus = 1;
+
+    // A new layout: the focus follows its task, and tasks that left are dropped.
+    Selection::Toggle(rows, 6, focus);
+    Selection::Toggle(rows, 7, focus);
+    rows.erase(rows.begin()); // Task 1.
+    Selection::AfterLayout(rows, focus);
+    CHECK(Selection::Count() == 3 && focus == 6);
+    rows[0].task.group_uid = "g"; // Task 2 joined the group.
+    Selection::AfterLayout(rows, focus);
+    CHECK((Selection::TargetsOf(rows, focus) == Ids{ 6, 7 }));
+    rows.pop_back();
+    Selection::AfterLayout(rows, focus);
+    CHECK(Selection::Count() == 0 && rows[focus].task.id == 6);
+    Selection::Toggle(rows, 5, focus);
+    focus = -1;
+    Selection::AfterLayout(rows, focus);
+    CHECK(Selection::Count() == 0);
+}
+
+void TestBulkChanges() {
+    CleanFiles();
+    const std::wstring path = SyncPath(L"a.json");
+    WriteSync(path, { Record("x", L"egy", 100), Record("y", L"kettő", 100) });
+    TaskStore store;
+    store.SetSyncSources({ Source(1, path) });
+    const int a = store.Add(L"a", {});
+    const int b = store.Add(L"b", {});
+    const int x = FindByUid(store, "x")->id;
+    const int y = FindByUid(store, "y")->id;
+
+    // Everyone gets the marker after the clicked one's, whatever they had; synced tasks have none.
+    store.CycleMarker(a);
+    store.CycleMarker(b, { a, b, x });
+    CHECK(TaskWithId(store, a)->marker == TaskMarker::Heart && TaskWithId(store, b)->marker == TaskMarker::Heart);
+    CHECK(TaskWithId(store, x)->marker == TaskMarker::None);
+
+    store.SetPinHidden({ a, x }, true);
+    CHECK(TaskWithId(store, a)->pin_hidden && TaskWithId(store, x)->pin_hidden && store.pin_hidden_uids.size() == 2);
+
+    // Already finished ones keep their state; the sync file gets every change.
+    store.ToggleCompleted(a);
+    store.SetCompleted({ a, b, x, y }, true);
+    for (const Task& task : store.tasks) CHECK(task.completed && task.completed_at > 0);
+    CHECK(store.active_order.empty());
+    {
+        TaskStore other;
+        CHECK(FindByUid(other, "x")->completed && FindByUid(other, "y")->completed);
+    }
+    store.SetCompleted({ b, y }, false);
+    CHECK((store.active_order == std::vector<int>{ b, y }));
+    CHECK(TaskWithId(store, x)->completed && !TaskWithId(store, y)->completed);
+
+    // Taking several out of a group keeps their order above it.
+    const std::vector<int> t = FiveTasks(store);
+    std::vector<int> order = t;
+    store.GroupWith(order, t[2], t[1]);
+    store.GroupWith(order, t[3], t[2]); // 1 [2 3 4] 5
+    for (int id : { t[1], t[3] }) store.RemoveFromGroup(order, id);
+    CHECK((order == std::vector<int>{ t[0], t[1], t[3], t[2], t[4] }));
+}
+
 void TestGroupPersistence() {
     CleanFiles();
     const std::wstring path = SyncPath(L"a.json");
@@ -538,6 +720,7 @@ void TestGroupPersistence() {
         std::vector<int> order = store.active_order;
         group = store.GroupWith(order, local, FindByUid(store, "x")->id);
         store.RenameGroup(group, L"Költözés \"A\"");
+        store.SetGroupCollapsed(group, true);
         store.active_order = order;
         store.Save();
     }
@@ -546,6 +729,9 @@ void TestGroupPersistence() {
         TaskStore store; // The nested "members" must not disturb the task list.
         CHECK(store.tasks.size() == 3);
         CHECK(store.FindGroup(group) && store.FindGroup(group)->name == L"Költözés \"A\"");
+        CHECK(store.FindGroup(group)->collapsed);
+        store.SetGroupCollapsed(group, false);
+        CHECK(ReadText(LocalPath()).find("collapsed") == std::string::npos);
         CHECK(FindByUid(store, "x")->group_uid == group);
 
         // A change from the sync file keeps the task in the group, a delete takes it out.
@@ -866,7 +1052,7 @@ void TestSettingsRoundTrip() {
         store.last_reset_time = TaskUtils::GetLastResetCutoff(time(nullptr), 7, 45); // No rollover on load.
         store.timer_work_minutes = 25.5;
         store.timer_rest_minutes = 4.5;
-        store.timer_repetitions = 3;
+        store.timer_repetitions = 0;
         store.timer_2020_enabled = true;
         store.timer_strict_mode = true;
         store.timer_auto_rest = true;
@@ -915,7 +1101,7 @@ void TestSettingsRoundTrip() {
         CHECK(!store.localLoadFailed);
         CHECK(store.work_seconds_today == 777);
         CHECK(store.work_reset_hour == 7 && store.work_reset_minute == 45);
-        CHECK(store.timer_work_minutes == 25.5 && store.timer_rest_minutes == 4.5 && store.timer_repetitions == 3);
+        CHECK(store.timer_work_minutes == 25.5 && store.timer_rest_minutes == 4.5 && store.timer_repetitions == 0);
         CHECK(store.timer_2020_enabled && store.timer_strict_mode && store.timer_start_with_app);
         CHECK(store.timer_auto_rest);
         CHECK(!store.sounds_enabled && !store.work_tracking_enabled);
@@ -1143,6 +1329,13 @@ void TestIntervalTimerCycle() {
     CHECK(!timer.IsActive() && app.phaseChanges == 4 && g_cues.size() == 4 && g_cues.back() == "work");
     app.Seconds(100);
     CHECK(app.phaseChanges == 4 && timer.SecondsRemaining() == 0);
+
+    // 0 repetitions: it never ends, also when the time away was the rest.
+    timer.Start(60, 30, 0, false);
+    app.Seconds(90 * 150);
+    CHECK(timer.IsRunning() && timer.IsWorkPhase() && timer.CurrentRepetition() == 151);
+    CHECK(!timer.IsLastRepetition());
+    timer.Stop();
 
     // A manual step skips to the next phase.
     timer.Start(600, 60, 2, false);
@@ -1754,6 +1947,8 @@ void TestLauraLink() {
     CHECK(JsonLite::GetString(statusJson, "szakasz", phase) && phase == u8"pihenő");
     CHECK(JsonLite::GetInt64(statusJson, "hatra_mp", minutes) && minutes == 95);
     CHECK(JsonLite::GetInt64(statusJson, "korok", minutes) && minutes == 8);
+    status.rounds = 0; // No limit.
+    CHECK(StatusJson(status).find("\"kor") == std::string::npos);
 
     // Reply and spoken text.
     const std::string reply = BuildReply(7, true, L"Felvettem: \"ő\".");
@@ -1790,8 +1985,12 @@ int main() {
     Run("local load", TestLocalLoad);
     Run("pin hidden", TestPinHidden);
     Run("group order", TestGroupOrder);
+    Run("place several", TestPlaceSeveral);
+    Run("create group", TestCreateGroup);
     Run("group move and normalize", TestGroupMoveAndNormalize);
     Run("pin drop", TestPinDrop);
+    Run("multi selection", TestMultiSelection);
+    Run("bulk changes", TestBulkChanges);
     Run("group persistence", TestGroupPersistence);
     Run("group undo and finish", TestGroupUndoAndFinish);
     Run("json", TestJson);

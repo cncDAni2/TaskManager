@@ -85,38 +85,53 @@ void TaskStore::UpdateText(int id, const std::wstring& newText) {
     else SaveLocal();
 }
 
-void TaskStore::CycleMarker(int id) {
+void TaskStore::CycleMarker(int id, const std::vector<int>& others) {
     Task* t = FindTask(id);
     if (!t || t->is_sync) return;
-    int nextMarker = (static_cast<int>(t->marker) + 1) % 4;
-    t->marker = static_cast<TaskMarker>(nextMarker);
+    const auto next = static_cast<TaskMarker>((static_cast<int>(t->marker) + 1) % 4);
+    t->marker = next;
+    for (int otherId : others) {
+        Task* other = FindTask(otherId);
+        if (other && !other->is_sync) other->marker = next;
+    }
     SaveLocal();
 }
 
 void TaskStore::TogglePinHidden(int id) {
-    Task* t = FindTask(id);
-    if (!t) return;
-    t->pin_hidden = !t->pin_hidden;
-    if (t->pin_hidden) pin_hidden_uids.insert(t->uid);
-    else pin_hidden_uids.erase(t->uid);
+    const Task* t = FindTask(id);
+    if (t) SetPinHidden({ id }, !t->pin_hidden);
+}
+
+void TaskStore::SetPinHidden(const std::vector<int>& ids, bool hidden) {
+    for (int id : ids) {
+        Task* t = FindTask(id);
+        if (!t) continue;
+        t->pin_hidden = hidden;
+        if (hidden) pin_hidden_uids.insert(t->uid);
+        else pin_hidden_uids.erase(t->uid);
+    }
     SaveLocal();
 }
 
 void TaskStore::ToggleCompleted(int id) {
-    Task* t = FindTask(id);
-    if (!t) return;
-    t->completed = !t->completed;
-    if (t->completed) {
-        t->completed_at = time(nullptr);
+    const Task* t = FindTask(id);
+    if (t) SetCompleted({ id }, !t->completed);
+}
+
+void TaskStore::SetCompleted(const std::vector<int>& ids, bool completed) {
+    std::vector<SyncSource*> touched;
+    for (int id : ids) {
+        Task* t = FindTask(id);
+        if (!t || t->completed == completed) continue;
+        t->completed = completed;
+        t->completed_at = completed ? time(nullptr) : 0;
         auto it = std::find(active_order.begin(), active_order.end(), id);
-        if (it != active_order.end()) active_order.erase(it);
-    } else {
-        t->completed_at = 0;
-        if (std::find(active_order.begin(), active_order.end(), id) == active_order.end()) {
-            active_order.push_back(id);
-        }
+        if (completed && it != active_order.end()) active_order.erase(it);
+        else if (!completed && it == active_order.end()) active_order.push_back(id);
+        if (t->is_sync) QueueSyncRecord(*t, false, touched);
     }
-    if (t->is_sync) PublishSyncTask(*t, false);
+    for (SyncSource* source : touched) RewriteSource(*source, nullptr, nullptr);
+    if (!touched.empty()) ReloadSync(false, false); // Rebuilds the synced tasks.
     SaveLocal();
 }
 

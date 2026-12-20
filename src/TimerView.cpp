@@ -1,6 +1,7 @@
 #include "TimerView.h"
 #include "AudioCue.h"
 #include "AppState.h"
+#include "HoverTip.h"
 #include "IntervalTimer.h"
 #include "Layout.h"
 #include "UIEventHandler.h"
@@ -19,7 +20,6 @@ HWND g_nextButton = nullptr;
 HWND g_2020Check = nullptr;
 HWND g_strictCheck = nullptr;
 HWND g_autoRestCheck = nullptr;
-HWND g_timerTooltip = nullptr;
 bool g_viewVisible = false;
 bool g_initializing = false;
 bool g_manuallyStoppedAutoStartTimer = false;
@@ -34,6 +34,9 @@ bool ReadValue(HWND edit, int minimum, int maximum, int& value) {
     if (length <= 0) return false;
     std::wstring text(static_cast<size_t>(length) + 1, L'\0');
     GetWindowTextW(edit, &text[0], length + 1);
+    text.resize(static_cast<size_t>(length));
+    // Anything else would read as 0, which is a valid value here.
+    if (text.find_first_not_of(L"0123456789") != std::wstring::npos) return false;
     const int parsed = _wtoi(text.c_str());
     if (parsed < minimum || parsed > maximum) return false;
     value = parsed;
@@ -167,7 +170,7 @@ void SaveChangedValue(int id) {
         g_store.timer_work_minutes = static_cast<double>(value) / 60.0;
     } else if (id == IDC_TIMER_REST_EDIT && ReadMinutesValue(g_restEdit, value)) {
         g_store.timer_rest_minutes = static_cast<double>(value) / 60.0;
-    } else if (id == IDC_TIMER_REPEATS_EDIT && ReadValue(g_repetitionsEdit, 1, 99, value)) {
+    } else if (id == IDC_TIMER_REPEATS_EDIT && ReadValue(g_repetitionsEdit, 0, 99, value)) {
         g_store.timer_repetitions = value;
     } else {
         return;
@@ -226,43 +229,11 @@ void TimerView::CreateControls(HWND owner, HINSTANCE instance) {
     SendMessageW(g_2020Check, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
     SendMessageW(g_strictCheck, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
     SendMessageW(g_autoRestCheck, WM_SETFONT, (WPARAM)g_hFontSmall, TRUE);
-    g_timerTooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
-        WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT,
-        CW_USEDEFAULT, CW_USEDEFAULT, owner, nullptr, instance, nullptr);
-    if (g_timerTooltip) {
-        SendMessageW(g_timerTooltip, TTM_SETMAXTIPWIDTH, 0, 360);
-        TOOLINFOW tool{};
-        tool.cbSize = sizeof(tool);
-        tool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-        tool.hwnd = owner;
-        tool.uId = reinterpret_cast<UINT_PTR>(g_2020Check);
-        tool.lpszText = const_cast<LPWSTR>(L"20 percenként jelez 25 mp szem-pihenőt; az intervallum-időzítő nélkül is működik. Futó időzítő mellett a munkaidő-mérés szünete megállítja a számlálót.\r\nNézz legalább 6 méterre; két csippanás indítja, egy csippanás zárja a szem pihentetését.");
-        SendMessageW(g_timerTooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
-
-        TOOLINFOW strictTool{};
-        strictTool.cbSize = sizeof(strictTool);
-        strictTool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-        strictTool.hwnd = owner;
-        strictTool.uId = reinterpret_cast<UINT_PTR>(g_strictCheck);
-        strictTool.lpszText = const_cast<LPWSTR>(L"Pihenő alatt kényszerítetten leállítja a munkaidő mérését, Munkaidő kezdetekor pedig újraindítja.");
-        SendMessageW(g_timerTooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&strictTool));
-
-        TOOLINFOW autoRestTool{};
-        autoRestTool.cbSize = sizeof(autoRestTool);
-        autoRestTool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-        autoRestTool.hwnd = owner;
-        autoRestTool.uId = reinterpret_cast<UINT_PTR>(g_autoRestCheck);
-        autoRestTool.lpszText = const_cast<LPWSTR>(L"Ha legalább a beállított pihenőidőig távol voltál a géptől, az pihenőnek számít: visszatéréskor új munkakör indul. A távollét 2 perc inaktivitás után vagy zároláskor kezdődik.");
-        SendMessageW(g_timerTooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&autoRestTool));
-
-        TOOLINFOW nextTool{};
-        nextTool.cbSize = sizeof(nextTool);
-        nextTool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-        nextTool.hwnd = owner;
-        nextTool.uId = reinterpret_cast<UINT_PTR>(g_nextButton);
-        nextTool.lpszText = const_cast<LPWSTR>(L"Azonnal továbblép a következő fázisra, mintha letelt volna az aktuális idő.");
-        SendMessageW(g_timerTooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&nextTool));
-    }
+    HoverTip::SetControl(g_repetitionsEdit, L"Max ennyi munka + pihenő fordulót mér a program.\n0 = nincs limit");
+    HoverTip::SetControl(g_2020Check, L"20 percenként jelez, hogy 20 mp-re tarts szem-pihenőt: nézz el legalább 6 méterre.\nA jelzés csippanással történik, és a PIN ablak visszaszámlálóján is látszik, amikor pihenő van.");
+    HoverTip::SetControl(g_strictCheck, L"Pihenő alatt kényszerítetten leállítja a munkaidő mérését, Munkaidő kezdetekor pedig újraindítja.");
+    HoverTip::SetControl(g_autoRestCheck, L"Ha legalább a beállított pihenőidőig távol voltál a géptől, az pihenőnek számít: visszatéréskor új munkakör indul.");
+    HoverTip::SetControl(g_nextButton, L"Azonnal továbblép a következő fázisra, mintha letelt volna az aktuális idő.");
     SetWindowTextW(g_workEdit, FormatMinutes(g_store.timer_work_minutes).c_str());
     SetWindowTextW(g_restEdit, FormatMinutes(g_store.timer_rest_minutes).c_str());
     SetWindowTextW(g_repetitionsEdit, std::to_wstring(g_store.timer_repetitions).c_str());
@@ -445,7 +416,7 @@ bool TimerView::HandleCommand(HWND owner, WPARAM wParam) {
                 SetFocus(g_restEdit);
                 return true;
             }
-            if (!ReadValue(g_repetitionsEdit, 1, 99, repetitions)) {
+            if (!ReadValue(g_repetitionsEdit, 0, 99, repetitions)) {
                 if (AudioCue::BeepsAllowed()) MessageBeep(MB_ICONWARNING);
                 SetFocus(g_repetitionsEdit);
                 return true;

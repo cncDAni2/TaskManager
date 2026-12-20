@@ -78,6 +78,7 @@
 #define IDT_MEMORY_TRIM     4003
 #define IDT_GROUP_HOLD      4004
 #define IDT_PIN_LIST_HIDE   4005
+#define IDT_ROW_FLASH       4006
 #define BOTTOM_BAR_HEIGHT   28
 constexpr int DAILY_WORK_TARGET_SECONDS = 6 * 3600 + 50 * 60; // The work bar's full length (Paint, LauraLink).
 #define WORK_MEASURE_FOOTER_HEIGHT 40
@@ -127,6 +128,7 @@ struct Task {
 struct TaskGroup {
     std::string uid;
     std::wstring name;
+    bool collapsed = false; // Only its header shows in the main window; the PIN window ignores it.
 };
 
 struct DisplayItem {
