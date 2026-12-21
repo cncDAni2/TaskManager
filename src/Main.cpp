@@ -5,6 +5,7 @@
 #include "HoverTip.h"
 #include "RecurringView.h"
 #include "TaskSearch.h"
+#include "GroupTarget.h"
 #include <commctrl.h>
 #include <set>
 
@@ -89,7 +90,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         HoverTip::Filter(msg);
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE &&
             (!g_hInlineEdit || msg.hwnd != g_hInlineEdit) && !RecurringView::IsDropDownOpen()) {
-            if (TaskSearch::IsActive()) {
+            if (GroupTarget::Clear()) {
+                // The first Esc only drops the target group of the new-task field.
+            } else if (TaskSearch::IsActive()) {
                 TaskSearch::Close();
             } else if (g_pinMode && !g_isMiniMode) {
                 EnterMiniMode();

@@ -23,6 +23,8 @@
 #include "TaskSearch.h"
 #include "GroupDrag.h"
 #include "GroupView.h"
+#include "GroupTarget.h"
+#include "RowFlash.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <cwctype>
@@ -235,7 +237,9 @@ void ShowTaskOptionsMenu(HWND hWnd, int itemIndex, const POINT* at = nullptr) {
 
 bool HandleKeyDown(HWND hWnd, WPARAM wParam) {
     if (wParam == VK_ESCAPE) {
-        if (TaskSearch::IsActive()) {
+        if (GroupTarget::Clear()) {
+            // The first Esc only drops the target group of the new-task field.
+        } else if (TaskSearch::IsActive()) {
             TaskSearch::Close();
         } else if (g_pinMode && !g_isMiniMode) {
             EnterMiniMode();
@@ -489,6 +493,12 @@ bool HandleLButtonDown(HWND hWnd, LPARAM lParam) {
         }
 
         if (!item.groupUid.empty() && PtInRect(&item.rect, { mx, my })) {
+            if (GroupView::IsOverPlus(item, mx)) {
+                const std::string group = item.groupUid;
+                CommitInlineEdit();
+                GroupTarget::Toggle(group);
+                return true;
+            }
             if (mx < item.rect.left + GroupView::NAME_LEFT) {
                 const std::string group = item.groupUid;
                 CommitInlineEdit();
@@ -626,9 +636,10 @@ bool HandleMouseMove(HWND hWnd, LPARAM lParam) {
     if (!isSbHover) {
         for (size_t i = 0; i < g_displayItems.size(); ++i) {
             const auto& item = g_displayItems[i];
-            if (!item.groupUid.empty() && mx < item.rect.left + GroupView::NAME_LEFT && PtInRect(&item.rect, { mx, my })) {
+            if (!item.groupUid.empty() && PtInRect(&item.rect, { mx, my }) &&
+                (mx < item.rect.left + GroupView::NAME_LEFT || GroupView::IsOverPlus(item, mx))) {
                 newHoverIdx = (int)i;
-                newHoverBtn = GroupView::ARROW_HOVER;
+                newHoverBtn = GroupView::IsOverPlus(item, mx) ? GroupView::PLUS_HOVER : GroupView::ARROW_HOVER;
                 break;
             }
             if (item.isHeader) continue;
@@ -739,6 +750,11 @@ bool HandleLButtonUp(HWND hWnd, LPARAM lParam) {
 }
 
 bool HandleCommand(HWND hWnd, int id) {
+    if (id == IDC_GROUP_CLEAR_BTN) {
+        GroupTarget::Clear();
+        if (g_hEdit) SetFocus(g_hEdit);
+        return true;
+    }
     if (id == IDC_ADD_TASK_BTN) {
         if (!g_hEdit || g_viewMode != ViewMode::ActiveTasks) return true;
         int textLength = GetWindowTextLengthW(g_hEdit);
@@ -755,11 +771,13 @@ bool HandleCommand(HWND hWnd, int id) {
         const int newTaskId = g_store.Add(taskText, g_syncSelection);
         SyncPicker::ResetSelection();
         if (newTaskId != 0) g_sessionActiveTaskIds.insert(g_sessionActiveTaskIds.begin(), newTaskId);
+        const bool inGroup = newTaskId != 0 && GroupTarget::PlaceNewTask(newTaskId);
         SetWindowTextW(g_hEdit, L"");
-        g_scrollY = 0;
+        if (!inGroup) g_scrollY = 0;
         g_selectedIndex = -1;
         UpdateControlsVisibility();
         RecalculateLayout();
+        if (inGroup) RowFlash::Start({ newTaskId }); // Scrolls to it when it is out of sight.
         SetFocus(g_hEdit);
         InvalidateRect(hWnd, nullptr, TRUE);
         return true;
@@ -887,6 +905,7 @@ bool HandleCommand(HWND hWnd, int id) {
 static COLORREF GetButtonSurfaceColor(UINT ctlId, const ThemeColors& th) {
     switch (ctlId) {
     case IDC_ADD_TASK_BTN:
+    case IDC_GROUP_CLEAR_BTN:
     case IDC_SYNC_TOGGLE_BTN:
     case IDC_RECURRING_UNIT_BTN:
     case IDC_RECURRING_SAVE_BTN:
@@ -994,25 +1013,18 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
     if (isTextButton) {
         bool isDark = g_themeMode == ThemeMode::Dark;
         bool isMeasurementStopped = pDIS->CtlID == IDC_STOP_WORK_BTN && g_workMeasurementStopped;
-        COLORREF buttonBg = isMeasurementStopped ? RGB(220, 38, 38)
+        // With a target group it has the blue of the buttons that are switched on.
+        const bool isGroupAdd = pDIS->CtlID == IDC_ADD_TASK_BTN && GroupTarget::IsActive();
+        COLORREF buttonBg = isGroupAdd ? RGB(30, 58, 138) : isMeasurementStopped ? RGB(220, 38, 38)
             : (isPink ? pinkButtonBg
                 : (isDark ? RGB(60, 60, 60) : (isSelected ? th.bgCardHover : th.bgHeader)));
-        COLORREF buttonText = isMeasurementStopped ? RGB(0, 0, 0)
+        COLORREF buttonText = isGroupAdd ? RGB(255, 255, 255) : isMeasurementStopped ? RGB(0, 0, 0)
             : (isPink || isDark ? RGB(255, 255, 255) : th.textPrimary);
-        COLORREF buttonBorder = isMeasurementStopped ? RGB(255, 255, 255)
+        COLORREF buttonBorder = isGroupAdd ? RGB(30, 64, 175) : isMeasurementStopped ? RGB(255, 255, 255)
             : (isPink ? (isSelected ? th.bgHeader : th.borderCard)
                 : (isDark ? RGB(82, 82, 82) : (isSelected ? th.borderCardHover : restingBorder)));
-        buttonBg = ButtonHover::Background(pDIS->hwndItem, buttonBg);
-        HBRUSH brush = CreateSolidBrush(buttonBg);
-        HPEN pen = CreatePen(PS_SOLID, 1, buttonBorder);
-        HGDIOBJ oldBrush = SelectObject(pDIS->hDC, brush);
-        HGDIOBJ oldPen = SelectObject(pDIS->hDC, pen);
-        RoundRect(pDIS->hDC, pDIS->rcItem.left, pDIS->rcItem.top,
-            pDIS->rcItem.right, pDIS->rcItem.bottom, 6, 6);
-        SelectObject(pDIS->hDC, oldBrush);
-        SelectObject(pDIS->hDC, oldPen);
-        DeleteObject(brush);
-        DeleteObject(pen);
+        buttonBg = ButtonHover::DrawFrame(pDIS, buttonBg, buttonBorder, 6,
+            isGroupAdd ? ButtonHover::FLAT_LEFT : ButtonHover::FLAT_NONE);
 
         wchar_t label[128]{};
         GetWindowTextW(pDIS->hwndItem, label, _countof(label));
@@ -1045,20 +1057,11 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
         : (isDarkTheme ? RGB(82, 82, 82) : restingBorder);
 
     if (pDIS->CtlID == IDC_FOCUS_MODE_BTN) {
-        COLORREF bgBtn = ButtonHover::Background(pDIS->hwndItem, g_focusMode ? RGB(30, 58, 138) : iconButtonBg);
+        COLORREF bgBtn = g_focusMode ? RGB(30, 58, 138) : iconButtonBg;
         COLORREF borderBtn = g_focusMode ? RGB(30, 64, 175) : iconButtonBorder;
         COLORREF iconColor = isPink || g_focusMode ? RGB(255, 255, 255)
             : (isSelected ? th.textPrimary : th.textSecondary);
-        HBRUSH hBr = CreateSolidBrush(bgBtn);
-        HPEN hPen = CreatePen(PS_SOLID, 1, borderBtn);
-        HGDIOBJ hOldBr = SelectObject(pDIS->hDC, hBr);
-        HGDIOBJ hOldPen = SelectObject(pDIS->hDC, hPen);
-        RoundRect(pDIS->hDC, pDIS->rcItem.left, pDIS->rcItem.top,
-            pDIS->rcItem.right, pDIS->rcItem.bottom, 6, 6);
-        SelectObject(pDIS->hDC, hOldBr);
-        SelectObject(pDIS->hDC, hOldPen);
-        DeleteObject(hBr);
-        DeleteObject(hPen);
+        bgBtn = ButtonHover::DrawFrame(pDIS, bgBtn, borderBtn);
         DrawFocusIcon(pDIS->hDC, pDIS->rcItem, iconColor);
         return true;
     } else if (pDIS->CtlID == IDC_PIN_BTN) {
@@ -1080,17 +1083,8 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
             borderBtn = restingBorder;
             pinColor = isPink ? RGB(255, 255, 255) : th.textSecondary;
         }
-        bgBtn = ButtonHover::Background(pDIS->hwndItem, bgBtn);
 
-        HBRUSH hBr = CreateSolidBrush(bgBtn);
-        HPEN hPen = CreatePen(PS_SOLID, 1, borderBtn);
-        HGDIOBJ hOldBr = SelectObject(pDIS->hDC, hBr);
-        HGDIOBJ hOldPen = SelectObject(pDIS->hDC, hPen);
-        RoundRect(pDIS->hDC, pDIS->rcItem.left, pDIS->rcItem.top, pDIS->rcItem.right, pDIS->rcItem.bottom, 6, 6);
-        SelectObject(pDIS->hDC, hOldBr);
-        SelectObject(pDIS->hDC, hOldPen);
-        DeleteObject(hBr);
-        DeleteObject(hPen);
+        bgBtn = ButtonHover::DrawFrame(pDIS, bgBtn, borderBtn);
 
         RECT rcPin = pDIS->rcItem;
         if (isSelected) OffsetRect(&rcPin, 1, 1);
@@ -1101,18 +1095,8 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
         COLORREF bgBtn = selected ? RGB(30, 58, 138)
             : (isPink ? pinkButtonBg : (isDarkTheme ? RGB(60, 60, 60) : th.bgHeader));
         COLORREF borderBtn = selected ? RGB(30, 64, 175) : (isDarkTheme ? RGB(82, 82, 82) : restingBorder);
-        bgBtn = ButtonHover::Background(pDIS->hwndItem, bgBtn);
         COLORREF iconColor = selected || isPink ? RGB(255, 255, 255) : th.textSecondary;
-        HBRUSH brush = CreateSolidBrush(bgBtn);
-        HPEN pen = CreatePen(PS_SOLID, 1, borderBtn);
-        HGDIOBJ oldBrush = SelectObject(pDIS->hDC, brush);
-        HGDIOBJ oldPen = SelectObject(pDIS->hDC, pen);
-        RoundRect(pDIS->hDC, pDIS->rcItem.left, pDIS->rcItem.top,
-            pDIS->rcItem.right, pDIS->rcItem.bottom, 6, 6);
-        SelectObject(pDIS->hDC, oldBrush);
-        SelectObject(pDIS->hDC, oldPen);
-        DeleteObject(brush);
-        DeleteObject(pen);
+        bgBtn = ButtonHover::DrawFrame(pDIS, bgBtn, borderBtn);
         RECT iconRect = pDIS->rcItem;
         if (isSelected) OffsetRect(&iconRect, 1, 1);
         DrawTimerIcon(pDIS->hDC, iconRect, iconColor);
@@ -1124,23 +1108,22 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
                 : (isDarkTheme ? RGB(60, 60, 60) : (isSelected ? RGB(226, 232, 240) : RGB(248, 250, 252))));
         COLORREF borderBtn = active ? RGB(30, 64, 175)
             : (isDarkTheme ? RGB(82, 82, 82) : (isPink ? th.borderSep : restingBorder));
-        bgBtn = ButtonHover::Background(pDIS->hwndItem, bgBtn);
         COLORREF iconColor = active || isPink ? RGB(255, 255, 255)
             : (isDarkTheme ? th.textSecondary : RGB(71, 85, 105));
 
-        HBRUSH hBr = CreateSolidBrush(bgBtn);
-        HPEN hPen = CreatePen(PS_SOLID, 1, borderBtn);
-        HGDIOBJ hOldBr = SelectObject(pDIS->hDC, hBr);
-        HGDIOBJ hOldPen = SelectObject(pDIS->hDC, hPen);
-        RoundRect(pDIS->hDC, pDIS->rcItem.left, pDIS->rcItem.top, pDIS->rcItem.right, pDIS->rcItem.bottom, 6, 6);
-        SelectObject(pDIS->hDC, hOldBr);
-        SelectObject(pDIS->hDC, hOldPen);
-        DeleteObject(hBr);
-        DeleteObject(hPen);
+        bgBtn = ButtonHover::DrawFrame(pDIS, bgBtn, borderBtn);
 
         RECT rcIcon = pDIS->rcItem;
         if (isSelected) OffsetRect(&rcIcon, 1, 1);
         DrawSettingsIcon(pDIS->hDC, rcIcon, iconColor, bgBtn);
+        return true;
+    } else if (pDIS->CtlID == IDC_GROUP_CLEAR_BTN) {
+        // The left half of a capsule with "+ Csoportba", in its blue.
+        ButtonHover::DrawFrame(pDIS, RGB(30, 58, 138), RGB(30, 64, 175), 6, ButtonHover::FLAT_RIGHT);
+        const COLORREF iconColor = RGB(255, 255, 255);
+        RECT rcIcon = pDIS->rcItem;
+        if (isSelected) OffsetRect(&rcIcon, 1, 1);
+        DrawSmoothCrossIcon(pDIS->hDC, rcIcon, iconColor);
         return true;
     } else if (pDIS->CtlID == IDC_SYNC_TOGGLE_BTN) {
         COLORREF bgBtn;
@@ -1166,15 +1149,7 @@ bool HandleDrawItem(HWND /*hWnd*/, DRAWITEMSTRUCT* pDIS) {
             cloudColor = th.textSecondary;
         }
 
-        HBRUSH hBr = CreateSolidBrush(bgBtn);
-        HPEN hPen = CreatePen(PS_SOLID, 1, borderBtn);
-        HGDIOBJ hOldBr = SelectObject(pDIS->hDC, hBr);
-        HGDIOBJ hOldPen = SelectObject(pDIS->hDC, hPen);
-        RoundRect(pDIS->hDC, pDIS->rcItem.left, pDIS->rcItem.top, pDIS->rcItem.right, pDIS->rcItem.bottom, 6, 6);
-        SelectObject(pDIS->hDC, hOldBr);
-        SelectObject(pDIS->hDC, hOldPen);
-        DeleteObject(hBr);
-        DeleteObject(hPen);
+        bgBtn = ButtonHover::DrawFrame(pDIS, bgBtn, borderBtn);
 
         RECT rcCloud = pDIS->rcItem;
         if (isSelected) OffsetRect(&rcCloud, 1, 1);

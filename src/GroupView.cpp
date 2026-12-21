@@ -1,6 +1,7 @@
 #include "GroupView.h"
 #include "AppState.h"
 #include "Drawing.h"
+#include "GroupTarget.h"
 #include "Layout.h"
 #include "RowFlash.h"
 #include "Selection.h"
@@ -101,13 +102,19 @@ int ClosePin(int y) {
     return rect.bottom + kPinSpacing;
 }
 
-void PaintMain(HDC hdc, int scrollY, const ThemeColors& th, const std::string& highlightUid) {
+bool IsOverPlus(const DisplayItem& item, int x) {
+    return !item.groupUid.empty() && x >= item.rect.right - PLUS_WIDTH;
+}
+
+void PaintMain(HDC hdc, int scrollY, const ThemeColors& th, const std::string& highlightUid,
+    int listTop, int listBottom, std::vector<HoverTip::Region>& tips) {
     SetBkMode(hdc, TRANSPARENT);
     for (const Frame& frame : g_frames) {
         RECT rect = frame.rect;
         OffsetRect(&rect, 0, -scrollY);
+        const bool isTarget = frame.uid == GroupTarget::Uid();
         const COLORREF color = RowFlash::TintHeader(frame.uid,
-            frame.uid == highlightUid ? th.borderCardSelected : th.groupFrame);
+            frame.uid == highlightUid || isTarget ? th.borderCardSelected : th.groupFrame);
         DrawBorder(hdc, rect, kMainBorder, color);
 
         RECT header = { rect.left, rect.top, rect.right, rect.top + kHeaderHeight };
@@ -133,6 +140,32 @@ void PaintMain(HDC hdc, int scrollY, const ThemeColors& th, const std::string& h
         DrawChevronIcon(hdc, { header.left + 2, header.top, header.left + 22, header.bottom },
             th.groupHeaderText, frame.collapsed);
 
+        // The +: faint at rest, a pressed shade while it is the target.
+        const bool plusHovered = g_hoverButtonType == PLUS_HOVER && g_hoverItemIndex >= 0 &&
+            g_hoverItemIndex < static_cast<int>(g_displayItems.size()) &&
+            g_displayItems[g_hoverItemIndex].groupUid == frame.uid;
+        const RECT plus = { header.right - PLUS_WIDTH, header.top, header.right, header.bottom };
+        const RECT plusIcon = { plus.left + 2, plus.top, plus.left + 22, plus.top + 20 }; // 20x20, like the arrow.
+        if (plusHovered || isTarget) {
+            HBRUSH plusBrush = CreateSolidBrush(MixColors(color, th.groupHeaderText, isTarget ? 35 : 20));
+            HPEN plusPen = CreatePen(PS_SOLID, 1, MixColors(color, th.groupHeaderText, 60));
+            HGDIOBJ oldBrush = SelectObject(hdc, plusBrush);
+            HGDIOBJ oldPen = SelectObject(hdc, plusPen);
+            RoundRect(hdc, plusIcon.left + 1, plusIcon.top + 1, plusIcon.right - 1, plusIcon.bottom - 1, 5, 5);
+            SelectObject(hdc, oldBrush);
+            SelectObject(hdc, oldPen);
+            DeleteObject(plusBrush);
+            DeleteObject(plusPen);
+        }
+        DrawSmoothPlusIcon(hdc, plusIcon,
+            plusHovered || isTarget ? th.groupHeaderText : MixColors(color, th.groupHeaderText, 65));
+        if (plus.bottom > listTop && plus.top < listBottom) {
+            RECT tip = plus;
+            tip.top = (std::max)(tip.top, static_cast<LONG>(listTop));
+            tip.bottom = (std::min)(tip.bottom, static_cast<LONG>(listBottom));
+            tips.push_back({ tip, isTarget ? L"Mégse ebbe a csoportba" : L"Új feladat ebbe a csoportba" });
+        }
+
         SelectObject(hdc, g_hFontHeader);
         SetTextColor(hdc, th.groupHeaderText);
         // A long name is cut, the number after it is always shown.
@@ -141,7 +174,8 @@ void PaintMain(HDC hdc, int scrollY, const ThemeColors& th, const std::string& h
         RECT nameSize{}, countSize{};
         DrawTextW(hdc, group->name.c_str(), -1, &nameSize, format | DT_CALCRECT);
         DrawTextW(hdc, count.c_str(), -1, &countSize, format | DT_CALCRECT);
-        RECT name = { header.left + NAME_LEFT, header.top, header.right - kNameMargin - countSize.right, header.bottom };
+        RECT name = { header.left + NAME_LEFT, header.top,
+            header.right - PLUS_WIDTH - kNameMargin - countSize.right, header.bottom };
         name.right = (std::min)(name.right, name.left + nameSize.right);
         DrawTextW(hdc, group->name.c_str(), -1, &name, format | DT_END_ELLIPSIS);
         RECT number = { name.right, header.top, header.right, header.bottom };

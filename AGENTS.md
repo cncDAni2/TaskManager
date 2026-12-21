@@ -37,7 +37,7 @@ Everything is in `src/`, as `.h` / `.cpp` pairs unless noted. Keep new modules u
 
 **Task list UI**
 - `Selection`: multi-selection of the task list, without UI (tested). `InlineEdit`: inline editing and group rename. `Marker`: task marker. `TaskSearch`: search in the completed view. `Cleanup`: cleanup bar.
-- `GroupView`: group frames. `GroupDrag`: drop target of every list drag.
+- `GroupView`: group frames. `GroupDrag`: drop target of every list drag. `GroupTarget`: target group of the new-task field (the + of a group header).
 - `RecurringView`: "Ütemezett feladatok" page. `ThemedDatePicker`: themed date control. `SyncPicker`: new-task target selection (cloud button, checklist menu, badges, tooltip).
 
 **Time tracking**
@@ -45,7 +45,7 @@ Everything is in `src/`, as `.h` / `.cpp` pairs unless noted. Keep new modules u
 
 **Other windows and feedback**
 - `SettingsDialog`, `SettingsSyncRows` (sync file table), `HotkeyDialog`, `Hotkeys` (global hotkeys), `PinButtons` (PIN top strip), `PinButtonsEditor`, `PinList` (PIN task list display), `PinTimerButtons.h` (header only: icon and press of the PIN timer pause/next buttons, without UI).
-- `PopupNotice`, `StateToast`, `UndoToast`, `RowFlash` (brief highlight of restored rows), `HoverTip` (the app's own tooltip, follows the cursor), `ButtonHover` (header buttons under the mouse), `MenuIcons` (icons of the task context menu), `AudioCue`.
+- `PopupNotice`, `StateToast`, `UndoToast`, `RowFlash` (brief highlight of restored rows), `HoverTip` (the app's own tooltip, follows the cursor), `ButtonHover` (frame and hover shade of every owner-drawn button), `MenuIcons` (icons of the task context menu), `AudioCue`.
 - `UpdateCheck`, `UpdateOverlay`, `SelfUpdate`, `Version.h`.
 
 **Laura voice assistant (C:\Work\Laura)**

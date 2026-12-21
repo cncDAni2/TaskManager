@@ -145,6 +145,8 @@ public:
     // The same for several, kept in the order given; `beforeId` may be one of them.
     void PlaceTasks(std::vector<int>& order, const std::vector<int>& ids, int beforeId, const std::string& groupUid);
     void MoveGroup(std::vector<int>& order, const std::string& groupUid, int beforeId);
+    // Makes the task the first member of the group; false when the group no longer exists.
+    bool PlaceAtGroupTop(std::vector<int>& order, int id, const std::string& groupUid);
     // Joins the group of the target, right after it; returns the uid when this created the group.
     std::string GroupWith(std::vector<int>& order, int id, int targetId);
     // A new group of these tasks (one is enough) at the place of the first; returns its uid.

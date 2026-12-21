@@ -436,9 +436,11 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
         DrawTextW(hdcMem, emptyMsg.c_str(), -1, &rcEmpty, DT_CENTER | DT_WORDBREAK);
     } else {
         if (g_viewMode == ViewMode::ActiveTasks) {
-            GroupView::PaintMain(hdcMem, g_scrollY, th, GroupDrag::HighlightedGroup());
+            GroupView::PaintMain(hdcMem, g_scrollY, th, GroupDrag::HighlightedGroup(),
+                topOffset, listBottom, barToolRegions);
         }
-        // The check box or marker of a selected row under the mouse: every row the click would change lights up.
+        // The check box or marker of a selected row under the mouse: those of every row the click
+        // would change light up (not the cards).
         const bool bulkHover = Selection::Count() && (g_hoverButtonType == 1 || g_hoverButtonType == 5) &&
             g_hoverItemIndex >= 0 && g_hoverItemIndex < (int)g_displayItems.size() &&
             Selection::Contains(g_displayItems[g_hoverItemIndex].task.id);
@@ -475,19 +477,18 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
             COLORREF cardBg = isBeingDragged ? th.bgCardSelected
                 : (isAssignedToOther ? (g_themeMode == ThemeMode::Pink ? RGB(108, 0, 54)
                     : (g_darkMode ? RGB(30, 58, 90) : RGB(219, 234, 254)))
-                    : (g_themeMode == ThemeMode::Pink ? (isSelected ? RGB(226, 36, 130) : RGB(183, 0, 99))
+                    // Pink: hover halfway to the selected color, so it shows on the strong base color.
+                    : (g_themeMode == ThemeMode::Pink
+                        ? (isSelected ? RGB(226, 36, 130) : (isHovered ? RGB(205, 18, 115) : RGB(183, 0, 99)))
                         : (isSelected ? th.bgCardSelected : (isHovered ? th.bgCardHover : th.bgCard))));
             COLORREF cardBorder = isBeingDragged ? th.borderCardSelected
                 : (isAssignedToOther
                     ? (g_themeMode == ThemeMode::Pink ? RGB(244, 114, 182)
                         : (g_darkMode ? RGB(59, 130, 246) : RGB(147, 197, 253)))
                     : (isSelected && g_themeMode == ThemeMode::Pink ? RGB(255, 255, 255)
-                        : (isSelected ? th.borderCardSelected : (isHovered ? th.borderCardHover : th.borderCard))));
+                        : (isHovered && g_themeMode == ThemeMode::Pink ? RGB(255, 176, 215)
+                        : (isSelected ? th.borderCardSelected : (isHovered ? th.borderCardHover : th.borderCard)))));
 
-            const bool inBulkHover = bulkHover && isSelected && !(g_hoverButtonType == 5 && item.task.is_sync);
-            if (inBulkHover) {
-                cardBg = MixColors(cardBg, g_themeMode == ThemeMode::Pink ? RGB(255, 255, 255) : th.borderCardSelected, 25);
-            }
             cardBg = RowFlash::Tint(item.task.id, cardBg);
             cardBorder = RowFlash::Tint(item.task.id, cardBorder);
 
@@ -503,7 +504,8 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
             rcChk.top -= g_scrollY;
             rcChk.bottom -= g_scrollY;
 
-            bool chkHovered = ((isHovered || inBulkHover) && g_hoverButtonType == 1);
+            const bool inBulkHover = bulkHover && isSelected && !(g_hoverButtonType == 5 && item.task.is_sync);
+            bool chkHovered = (isHovered || inBulkHover) && g_hoverButtonType == 1;
 
             if (item.task.completed) {
                 HBRUSH hChkBrush = CreateSolidBrush(chkHovered ? th.checkDoneHover : th.checkDoneBg);
@@ -607,9 +609,9 @@ static void PaintListArea(HDC hdcMem, int clientW, int topOffset, int listBottom
                 rcMarker.top -= g_scrollY;
                 rcMarker.bottom -= g_scrollY;
                 bool markerHovered = (isHovered || inBulkHover) && g_hoverButtonType == 5;
-                COLORREF markerBg = g_themeMode == ThemeMode::Pink ? RGB(183, 0, 99)
+                COLORREF markerBg = g_themeMode == ThemeMode::Pink ? (markerHovered ? RGB(226, 36, 130) : RGB(183, 0, 99))
                     : (markerHovered ? th.bgCardSelected : th.bgCard);
-                COLORREF markerBorder = g_themeMode == ThemeMode::Pink ? RGB(153, 0, 82)
+                COLORREF markerBorder = g_themeMode == ThemeMode::Pink ? (markerHovered ? RGB(255, 176, 215) : RGB(153, 0, 82))
                     : (markerHovered ? th.borderCardHover : th.borderCard);
                 DrawTaskMarker(hdcMem, rcMarker, item.task.marker, markerBg, markerBorder);
             }

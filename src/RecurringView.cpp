@@ -1,5 +1,6 @@
 #include "RecurringView.h"
 #include "AudioCue.h"
+#include "ButtonHover.h"
 #include "AppState.h"
 #include "HoverTip.h"
 #include "Drawing.h"
@@ -278,18 +279,6 @@ std::wstring TargetNames(const RecurringRule& rule) {
     }
     if (!names.empty()) return names;
     return rule.targets.empty() ? L"Helyi" : L"Helyi (a célfájl már nincs beállítva)";
-}
-
-void FillRoundRect(HDC hdc, const RECT& rc, COLORREF fill, COLORREF border, int radius) {
-    HBRUSH brush = CreateSolidBrush(fill);
-    HPEN pen = CreatePen(PS_SOLID, 1, border);
-    HGDIOBJ oldBrush = SelectObject(hdc, brush);
-    HGDIOBJ oldPen = SelectObject(hdc, pen);
-    RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, radius, radius);
-    SelectObject(hdc, oldBrush);
-    SelectObject(hdc, oldPen);
-    DeleteObject(brush);
-    DeleteObject(pen);
 }
 }
 
@@ -578,7 +567,7 @@ bool RecurringView::HandleDrawItem(const DRAWITEMSTRUCT* dis) {
     const COLORREF background = pink ? RGB(183, 0, 99) : (dark ? RGB(60, 60, 60) : (pressed ? th.bgCardHover : th.bgCard));
     const COLORREF border = pink ? th.borderCard
         : (pressed ? th.borderCardHover : (dark ? RGB(82, 82, 82) : restingBorder));
-    FillRoundRect(dis->hDC, dis->rcItem, background, border, 6);
+    ButtonHover::DrawFrame(dis, background, border);
     RECT icon = dis->rcItem;
     if (pressed) OffsetRect(&icon, 1, 1);
     DrawRepeatIcon(dis->hDC, icon, pink ? RGB(255, 255, 255) : (pressed ? th.textPrimary : th.textSecondary));

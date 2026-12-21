@@ -14,6 +14,18 @@ COLORREF MixColors(COLORREF base, COLORREF over, int percent) {
         mix(GetBValue(base), GetBValue(over)));
 }
 
+void FillRoundRect(HDC hdc, const RECT& rc, COLORREF fill, COLORREF border, int radius) {
+    HBRUSH brush = CreateSolidBrush(fill);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ oldBrush = SelectObject(hdc, brush);
+    HGDIOBJ oldPen = SelectObject(hdc, pen);
+    RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, radius, radius);
+    SelectObject(hdc, oldBrush);
+    SelectObject(hdc, oldPen);
+    DeleteObject(brush);
+    DeleteObject(pen);
+}
+
 void ApplyDarkModeTitleBar(HWND hWnd, bool dark) {
     BOOL useDark = dark ? TRUE : FALSE;
     DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDark, sizeof(useDark));
@@ -263,6 +275,34 @@ void DrawChevronIcon(HDC hdc, const RECT& rc, COLORREF color, bool pointsRight) 
     };
     if (pointsRight) DrawSmoothIcon(hdc, rc, color, [](HDC big) { draw(big, true); });
     else DrawSmoothIcon(hdc, rc, color, [](HDC big) { draw(big, false); });
+}
+
+void DrawSmoothPlusIcon(HDC hdc, const RECT& rc, COLORREF color) {
+    DrawSmoothIcon(hdc, rc, color, [](HDC big) {
+        // Two bars on whole output pixels (4 canvas units each), centered on the 80x80 canvas:
+        // square ends, so no half-covered pixel fades at the tips.
+        HBRUSH white = CreateSolidBrush(RGB(255, 255, 255));
+        const RECT across = { 20, 36, 60, 44 };
+        const RECT down = { 36, 20, 44, 60 };
+        FillRect(big, &across, white);
+        FillRect(big, &down, white);
+        DeleteObject(white);
+    });
+}
+
+void DrawSmoothCrossIcon(HDC hdc, const RECT& rc, COLORREF color) {
+    DrawSmoothIcon(hdc, rc, color, [](HDC big) {
+        // Mirror-symmetric around the canvas center, which falls on a pixel corner.
+        LOGBRUSH lb{ BS_SOLID, RGB(255, 255, 255), 0 };
+        HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT, 7, &lb, 0, nullptr);
+        HGDIOBJ oldPen = SelectObject(big, pen);
+        MoveToEx(big, 21, 21, nullptr);
+        LineTo(big, 59, 59);
+        MoveToEx(big, 59, 21, nullptr);
+        LineTo(big, 21, 59);
+        SelectObject(big, oldPen);
+        DeleteObject(pen);
+    });
 }
 
 void DrawMoreIcon(HDC hdc, const RECT& rc, COLORREF color) {

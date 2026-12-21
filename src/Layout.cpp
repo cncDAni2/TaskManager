@@ -14,6 +14,7 @@
 #include "UpdateOverlay.h"
 #include "RecurringView.h"
 #include "TaskSearch.h"
+#include "GroupTarget.h"
 #include "GroupView.h"
 #include <algorithm>
 #include <set>
@@ -190,14 +191,27 @@ void UpdateControlsVisibility() {
         UiScale::ClientRect(g_hWnd, &rcCleanup);
         Cleanup::UpdateVisibility(rcCleanup.right);
     }
+    if (!isActive) GroupTarget::Clear();
     ShowWindow(g_hEdit, isActive ? SW_SHOW : SW_HIDE);
     ShowWindow(g_hAddBtn, isActive ? SW_SHOW : SW_HIDE);
-    // [input] [+ Hozzáad] [repeat] [cloud]; without sync files the cloud button disappears.
+    // [input] ([✕]) [+ Hozzáad] [repeat] [cloud]; without sync files the cloud button disappears.
     const bool showSync = (isActive || isRecurring) && SyncPicker::HasSources();
     ShowWindow(g_hSyncToggleBtn, showSync ? SW_SHOW : SW_HIDE);
     const int repeatButtonX = SyncPicker::HasSources() ? 540 : 577;
     const int addButtonX = repeatButtonX - 6 - 92;
-    UiScale::Place(g_hEdit, nullptr, 12, 56, addButtonX - 6 - 12, 28, SWP_NOZORDER | SWP_NOACTIVATE);
+    // With a target group the ✕ comes between the field and the add button.
+    const bool showGroupClear = isActive && GroupTarget::IsActive();
+    // The ✕ and the add button make one capsule; the 1-unit gap between them is its seam.
+    const int clearX = addButtonX - 1 - GroupTarget::CLEAR_SIZE;
+    const int editRight = showGroupClear ? clearX - 6 : addButtonX - 6;
+    UiScale::Place(g_hEdit, nullptr, 12, 56, editRight - 12, 28, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (HWND clear = GroupTarget::ClearButton()) {
+        if (showGroupClear) {
+            UiScale::Place(clear, nullptr, clearX, 56,
+                GroupTarget::CLEAR_SIZE, 28, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        ShowWindow(clear, showGroupClear ? SW_SHOW : SW_HIDE);
+    }
     UiScale::Place(g_hAddBtn, nullptr, addButtonX, 56, 92, 28, SWP_NOZORDER | SWP_NOACTIVATE);
     UiScale::Place(GetDlgItem(g_hWnd, IDC_RECURRING_BTN), nullptr, repeatButtonX, 56, 31, 28, SWP_NOZORDER | SWP_NOACTIVATE);
     if (isActive) UiScale::Place(g_hSyncToggleBtn, nullptr, 577, 56, 31, 28, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -594,5 +608,6 @@ void RecalculateLayout() {
     ReleaseDC(g_hWnd, hdcMeasure);
     int listContentHeight = currentY - topOffset;
     g_totalContentHeight = g_displayItems.empty() ? 0 : (listContentHeight + 10);
+    if (g_viewMode == ViewMode::ActiveTasks) GroupTarget::CheckGroupExists();
     Selection::AfterLayout(g_displayItems, g_selectedIndex);
 }

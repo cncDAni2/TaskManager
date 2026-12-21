@@ -4,8 +4,14 @@
 
 // `percent` of `over` mixed into `base`.
 COLORREF MixColors(COLORREF base, COLORREF over, int percent);
+// Rounded rectangle with a 1-px border.
+void FillRoundRect(HDC hdc, const RECT& rc, COLORREF fill, COLORREF border, int radius);
 // A V for an open group, turned to > for a collapsed one.
 void DrawChevronIcon(HDC hdc, const RECT& rc, COLORREF color, bool pointsRight);
+// A + with arms of equal length and sharp square ends; `rc` is 20x20.
+void DrawSmoothPlusIcon(HDC hdc, const RECT& rc, COLORREF color);
+// A small x centered in `rc` (drawn 20x20), for clearing a field.
+void DrawSmoothCrossIcon(HDC hdc, const RECT& rc, COLORREF color);
 void DrawMoreIcon(HDC hdc, const RECT& rc, COLORREF color);
 void DrawSearchIcon(HDC hdc, const RECT& rc, COLORREF color);
 void DrawHiddenEyeIcon(HDC hdc, const RECT& rc, COLORREF color);

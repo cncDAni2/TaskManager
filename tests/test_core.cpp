@@ -526,6 +526,42 @@ void TestCreateGroup() {
     CHECK(TaskWithId(store, t[4])->group_uid == single && TaskWithId(store, t[1])->group_uid.empty());
 }
 
+void TestAddToGroupTop() {
+    CleanFiles();
+    std::string group;
+    int added = 0;
+    {
+        TaskStore store;
+        const std::vector<int> t = FiveTasks(store);
+        std::vector<int> order = t;
+        group = store.GroupWith(order, t[3], t[2]); // 1 2 [3 4] 5
+        store.SetGroupCollapsed(group, true);
+
+        // Like the "+ Csoportba" button: the new task comes on top of the list, then into the group.
+        added = store.Add(L"új", {});
+        order.insert(order.begin(), added);
+        CHECK(store.PlaceAtGroupTop(order, added, group));
+        CHECK((order == std::vector<int>{ t[0], t[1], added, t[2], t[3], t[4] }));
+        CHECK(TaskWithId(store, added)->group_uid == group);
+        store.active_order = order;
+        store.Save();
+    }
+    TaskStore store;
+    const Task* task = nullptr;
+    for (const Task& candidate : store.tasks) {
+        if (candidate.text == L"új") task = &candidate;
+    }
+    CHECK(task && task->group_uid == group);
+    CHECK(store.active_order.size() == 6 && store.active_order[2] == task->id);
+
+    // A group that has ended takes nothing, the task stays where it is.
+    std::vector<int> order = store.active_order;
+    const int other = store.Add(L"másik", {});
+    order.insert(order.begin(), other);
+    CHECK(!store.PlaceAtGroupTop(order, other, "nincs-ilyen"));
+    CHECK(order.front() == other && TaskWithId(store, other)->group_uid.empty());
+}
+
 void TestGroupMoveAndNormalize() {
     CleanFiles();
     TaskStore store;
@@ -1987,6 +2023,7 @@ int main() {
     Run("group order", TestGroupOrder);
     Run("place several", TestPlaceSeveral);
     Run("create group", TestCreateGroup);
+    Run("add to group top", TestAddToGroupTop);
     Run("group move and normalize", TestGroupMoveAndNormalize);
     Run("pin drop", TestPinDrop);
     Run("multi selection", TestMultiSelection);

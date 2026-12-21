@@ -49,6 +49,7 @@
 #define IDC_SEARCH_BTN      2035
 #define IDC_SEARCH_EDIT     2036
 #define IDC_SEARCH_CLOSE_BTN 2037
+#define IDC_GROUP_CLEAR_BTN 2038
 
 // System Tray and Menu IDs
 #define IDM_TRAY_OPEN       3001
@@ -79,6 +80,7 @@
 #define IDT_GROUP_HOLD      4004
 #define IDT_PIN_LIST_HIDE   4005
 #define IDT_ROW_FLASH       4006
+#define IDT_FIELD_FLASH     4007
 #define BOTTOM_BAR_HEIGHT   28
 constexpr int DAILY_WORK_TARGET_SECONDS = 6 * 3600 + 50 * 60; // The work bar's full length (Paint, LauraLink).
 #define WORK_MEASURE_FOOTER_HEIGHT 40

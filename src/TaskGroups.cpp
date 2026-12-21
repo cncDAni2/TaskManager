@@ -87,6 +87,17 @@ void TaskStore::PlaceTask(std::vector<int>& order, int id, int beforeId, const s
     PlaceTasks(order, { id }, beforeId, groupUid);
 }
 
+bool TaskStore::PlaceAtGroupTop(std::vector<int>& order, int id, const std::string& groupUid) {
+    if (!FindGroup(groupUid)) return false;
+    const auto first = std::find_if(order.begin(), order.end(), [&](int other) {
+        const Task* task = GroupedTask(other);
+        return other != id && task && task->group_uid == groupUid;
+    });
+    if (first == order.end()) return false;
+    PlaceTask(order, id, *first, groupUid);
+    return true;
+}
+
 void TaskStore::PlaceTasks(std::vector<int>& order, const std::vector<int>& ids, int beforeId,
     const std::string& groupUid) {
     const auto contains = [](const std::vector<int>& list, int id) {

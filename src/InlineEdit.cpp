@@ -1,6 +1,7 @@
 #include "InlineEdit.h"
 #include "Selection.h"
 #include "AppState.h"
+#include "GroupTarget.h"
 #include "GroupView.h"
 #include "Layout.h"
 #include "MainWindow.h"
@@ -40,6 +41,7 @@ void DeletePreviousWord(HWND hEdit) {
 }
 
 LRESULT CALLBACK EditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR /*uIdSubclass*/, DWORD_PTR /*dwRefData*/) {
+    if (uMsg == WM_KILLFOCUS) GroupTarget::EditLostFocus(hWnd);
     if (uMsg == WM_SETFOCUS && g_selectedIndex != -1) {
         Selection::Clear();
         g_selectedIndex = -1;
@@ -57,7 +59,9 @@ LRESULT CALLBACK EditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             SendMessageW(g_hWnd, WM_COMMAND, MAKEWPARAM(command, BN_CLICKED), 0);
             return 0;
         } else if (wParam == VK_ESCAPE) {
-            if (g_pinMode && !g_isMiniMode) {
+            if (GroupTarget::Clear()) {
+                // The first Esc only drops the target group.
+            } else if (g_pinMode && !g_isMiniMode) {
                 EnterMiniMode();
             } else if (!g_pinMode) {
                 HideAppWindow();

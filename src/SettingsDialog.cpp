@@ -1,4 +1,5 @@
 #include "SettingsDialog.h"
+#include "ButtonHover.h"
 #include "AppState.h"
 #include "Drawing.h"
 #include "ExcludedApps.h"
@@ -384,15 +385,7 @@ namespace {
         COLORREF border = state->resetDirty ? RGB(29, 78, 216) : RGB(160, 160, 160);
         HDC dc = item->hDC;
         FillRect(dc, &item->rcItem, state->backgroundBrush);
-        HBRUSH brush = CreateSolidBrush(fill);
-        HPEN pen = CreatePen(PS_SOLID, 1, border);
-        HGDIOBJ oldBrush = SelectObject(dc, brush);
-        HGDIOBJ oldPen = SelectObject(dc, pen);
-        RoundRect(dc, item->rcItem.left, item->rcItem.top, item->rcItem.right, item->rcItem.bottom, 6, 6);
-        SelectObject(dc, oldPen);
-        SelectObject(dc, oldBrush);
-        DeleteObject(pen);
-        DeleteObject(brush);
+        ButtonHover::DrawFrame(item, fill, border);
 
         wchar_t text[32]{};
         GetWindowTextW(item->hwndItem, text, 32);
@@ -414,15 +407,7 @@ namespace {
         const bool pressed = (item->itemState & ODS_SELECTED) != 0;
         HDC dc = item->hDC;
         FillRect(dc, &item->rcItem, state->backgroundBrush);
-        HBRUSH brush = CreateSolidBrush(pressed ? RGB(229, 231, 235) : RGB(255, 255, 255));
-        HPEN pen = CreatePen(PS_SOLID, 1, RGB(160, 160, 160));
-        HGDIOBJ oldBrush = SelectObject(dc, brush);
-        HGDIOBJ oldPen = SelectObject(dc, pen);
-        RoundRect(dc, item->rcItem.left, item->rcItem.top, item->rcItem.right, item->rcItem.bottom, 12, 12);
-        SelectObject(dc, oldPen);
-        SelectObject(dc, oldBrush);
-        DeleteObject(pen);
-        DeleteObject(brush);
+        ButtonHover::DrawFrame(item, pressed ? RGB(229, 231, 235) : RGB(255, 255, 255), RGB(160, 160, 160), 12);
         DrawLauraIcon(dc, item->rcItem, LAURA_BUTTON_SIZE - 10, !LauraLink::IsConnected());
         if (item->itemState & ODS_FOCUS) {
             RECT focusRect = item->rcItem;

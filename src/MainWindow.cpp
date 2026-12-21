@@ -7,7 +7,6 @@
 #include "UIEventHandler.h"
 #include "PopupNotice.h"
 #include "HoverTip.h"
-#include "ButtonHover.h"
 #include "FocusMode.h"
 #include "SettingsDialog.h"
 #include "TaskUtils.h"
@@ -32,6 +31,8 @@
 #include "SyncPoll.h"
 #include "TaskSearch.h"
 #include "GroupDrag.h"
+#include "GroupTarget.h"
+#include "GroupView.h"
 #include "RowFlash.h"
 #include <commctrl.h>
 #include <algorithm>
@@ -270,10 +271,6 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             TimerView::CreateControls(hWnd, hInst);
             if (g_store.timer_start_with_app) TimerView::StartConfiguredTimer();
 
-            for (HWND button : { g_hFocusModeBtn, g_hTimeHistoryBtn, g_hToggleViewBtn, g_hManualWorkBtn,
-                g_hTimerBtn, g_hSettingsBtn, g_hPinBtn, g_hCloseBtn }) {
-                ButtonHover::Attach(button);
-            }
             HoverTip::SetControl(g_hSettingsBtn, L"Beállítások");
             HoverTip::SetControl(g_hTimerBtn, L"Munka/pihenés időzítő");
             HoverTip::SetControl(g_hPinBtn, L"PIN mód (fókuszvesztéskor kisméretű lista)");
@@ -289,13 +286,15 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
                 12, 56, 461, 28, hWnd, (HMENU)IDC_NEW_TASK_EDIT, hInst, nullptr);
             UiScale::SetControlFont(g_hEdit, 17);
-            SendMessageW(g_hEdit, EM_SETCUEBANNER, TRUE, (LPARAM)L"Új feladat hozzáadása... (Enter / Tab navigációhoz)");
             SetWindowSubclass(g_hEdit, EditSubclassProc, 0, 0);
 
-            g_hAddBtn = CreateWindowW(L"BUTTON", L"+ Hozzáad",
+            g_hAddBtn = CreateWindowW(L"BUTTON", L"",
                 WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
                 479, 56, 92, 28, hWnd, (HMENU)IDC_ADD_TASK_BTN, hInst, nullptr);
             SendMessageW(g_hAddBtn, WM_SETFONT, (WPARAM)g_hFontNormal, TRUE);
+            HoverTip::SetControl(g_hAddBtn, GroupTarget::AddButtonTooltip);
+            GroupTarget::CreateClearButton(hWnd, hInst);
+            GroupTarget::UpdateControls(); // Label and cue.
 
             g_hSyncToggleBtn = CreateWindowW(L"BUTTON", L"",
                 WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
@@ -365,6 +364,7 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (MemoryTrim::HandleTimer(hWnd, wParam)) return 0;
             if (GroupDrag::HandleTimer(hWnd, wParam)) return 0;
             if (RowFlash::HandleTimer(wParam)) return 0;
+            if (GroupTarget::HandleTimer(wParam)) return 0;
             if (PinList::HandleTimer(hWnd, wParam)) return 0;
             if (wParam == IDT_MINI_TIMER_FLASH) {
                 if (!g_isMiniMode || !g_pinMode || !IsWindowVisible(hWnd)) {
@@ -705,6 +705,7 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 for (size_t i = 0; i < g_displayItems.size(); ++i) {
                     const auto& item = g_displayItems[i];
                     if (!item.groupUid.empty() && PtInRect(&item.rect, { mx, my })) {
+                        if (GroupView::IsOverPlus(item, mx)) return 0; // The first click picked the group.
                         return MainProc(hWnd, WM_LBUTTONDOWN, wParam, lParam); // Quick clicks on the arrow.
                     }
                     if (item.isHeader) continue;
@@ -776,6 +777,9 @@ static LRESULT MainProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             ThemeColors th = GetThemeColors(g_themeMode);
             SetTextColor(hdcEdit, th.textEdit);
             SetBkColor(hdcEdit, th.bgEdit);
+            if ((HWND)lParam == g_hEdit) {
+                if (HBRUSH flash = GroupTarget::FlashBrush(hdcEdit)) return (LRESULT)flash;
+            }
             return (LRESULT)g_hEditBrush;
         }
 
